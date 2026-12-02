@@ -114,7 +114,12 @@ fun Logout(
                         item {
                             LogoutOptionCard(
                                 title = "Journey Session",
-                                description = "Logout from ForgeRock Journey authentication",
+                                description = if (state.journeyNoOidc) {
+                                    "Logout from the Journey SSO session (no OIDC block in the " +
+                                            "applied configuration)"
+                                } else {
+                                    "Logout from ForgeRock Journey authentication"
+                                },
                                 onLogout = {
                                     logoutViewModel.logoutJourney {
                                         // Refresh the list after logout
