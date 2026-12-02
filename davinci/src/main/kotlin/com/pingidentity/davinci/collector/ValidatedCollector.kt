@@ -45,7 +45,7 @@ abstract class ValidatedCollector : SingleValueCollector() {
     override fun validate(): List<ValidationError> {
         val errors = mutableListOf<ValidationError>()
         errors.addAll(super.validate())
-        if (validation?.regex?.matches(value) == false) {
+        if (validation?.regex?.containsMatchIn(value) == false) {
             errors.add(RegexError(validation?.errorMessage ?: ""))
         }
         return errors.toList()
