@@ -228,7 +228,9 @@ fun Journey(block: JourneyConfig.() -> Unit = {}): Journey {
 /**
  * Creates a [Journey] instance from a JSON configuration.
  *
- * Journey-specific fields are nested under `journey`; OIDC fields under `oidc`. Example:
+ * Journey-specific fields are nested under `journey`; OIDC fields under `oidc`. The `oidc` block
+ * is optional: when it is absent, the Journey is created without the OIDC module (matching iOS),
+ * and OIDC features such as token management and OIDC sign-off are unavailable. Example:
  * ```json
  * {
  *   "timeout": 30000,
@@ -272,7 +274,8 @@ fun Journey(json: JsonObject): Result<Journey> {
     return runCatching {
         val jsonConfigParser = JsonConfigParser(json)
         val journeyJsonConfig = JsonConfigParser(jsonConfigParser.required<JsonObject>(JsonConfigKey.JOURNEY))
-        val oidcJsonConfig = JsonConfigParser(jsonConfigParser.required<JsonObject>(JsonConfigKey.OIDC))
+        val oidcJsonConfig = jsonConfigParser.optional<JsonObject?>(JsonConfigKey.OIDC, null)
+            ?.let { JsonConfigParser(it) }
         Journey {
             logger = jsonConfigParser.logLevel()
             timeout = jsonConfigParser.timeoutMillis()
@@ -281,12 +284,14 @@ fun Journey(json: JsonObject): Result<Journey> {
             realm = journeyJsonConfig.optional<String>(JsonConfigKey.REALM, REALM)
             cookie = journeyJsonConfig.optional<String>(JsonConfigKey.COOKIE_NAME, COOKIE)
 
-            module(Oidc) {
-                clientId = oidcJsonConfig.required<String>(JsonConfigKey.CLIENT_ID)
-                discoveryEndpoint = oidcJsonConfig.required<String>(JsonConfigKey.DISCOVERY_ENDPOINT)
-                redirectUri = oidcJsonConfig.required<String>(JsonConfigKey.REDIRECT_URI)
-                scopes = oidcJsonConfig.scopeSet(JsonConfigKey.SCOPES)
-                update(oidcJsonConfig)
+            oidcJsonConfig?.let {
+                module(Oidc) {
+                    clientId = it.required<String>(JsonConfigKey.CLIENT_ID)
+                    discoveryEndpoint = it.required<String>(JsonConfigKey.DISCOVERY_ENDPOINT)
+                    redirectUri = it.required<String>(JsonConfigKey.REDIRECT_URI)
+                    scopes = it.scopeSet(JsonConfigKey.SCOPES)
+                    update(it)
+                }
             }
         }
     }

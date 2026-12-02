@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pingidentity.oidc.AuthorizationDetail
 import com.pingidentity.oidc.Token
+import com.pingidentity.samples.pingsampleapp.userMessage
 import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -181,6 +182,7 @@ fun TokenScreen(
                 TokenType.OIDC_RAR -> tokenState.oidcRarError
                 TokenType.AUTH_GRANT -> tokenState.authGrantError
             }
+            val journeyNoOidc = tokenState.selectedTab == TokenType.JOURNEY && tokenState.journeyNoOidc
 
             Column(
                 modifier = Modifier
@@ -191,7 +193,13 @@ fun TokenScreen(
             ) {
                 when {
                     token != null -> TokenCard(token)
-                    error != null -> ErrorCard(error.toString())
+                    error != null -> ErrorCard(error.userMessage())
+                    journeyNoOidc -> NoOidcCard(
+                        message = "You are signed in with a Journey SSO session, but the applied " +
+                                "Journey configuration has no OIDC block, so token exchange, " +
+                                "refresh, and revoke are unavailable. Apply a Journey config " +
+                                "with an `oidc` block to enable these features."
+                    )
                     else -> EmptyCard(tokenState.selectedTab)
                 }
             }
@@ -373,6 +381,27 @@ private fun ErrorCard(message: String) {
             text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+/**
+ * Shown when a Journey SSO session exists but the applied config has no `oidc` block:
+ * the session is real, only OIDC-backed token features are unavailable.
+ */
+@Composable
+private fun NoOidcCard(message: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        ),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.padding(16.dp),
         )
     }

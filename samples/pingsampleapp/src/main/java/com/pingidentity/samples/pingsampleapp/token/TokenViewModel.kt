@@ -10,10 +10,12 @@ package com.pingidentity.samples.pingsampleapp.token
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.pingidentity.journey.module.session
 import com.pingidentity.journey.user as journeyUser
 import com.pingidentity.davinci.user as davinciUser
 import com.pingidentity.samples.pingsampleapp.config.daVinci
 import com.pingidentity.samples.pingsampleapp.config.journey
+import com.pingidentity.samples.pingsampleapp.config.journeyHasOidc
 import com.pingidentity.samples.pingsampleapp.config.oidcDeviceClient
 import com.pingidentity.samples.pingsampleapp.config.rarWeb
 import com.pingidentity.samples.pingsampleapp.config.web
@@ -87,13 +89,20 @@ class TokenViewModel : ViewModel() {
 
     fun reset() {
         when (state.value.selectedTab) {
-            TokenType.JOURNEY -> state.update { it.copy(journeyToken = null, journeyError = null) }
+            TokenType.JOURNEY -> state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = false) }
             TokenType.DAVINCI -> state.update { it.copy(daVinciToken = null, daVinciError = null) }
             TokenType.OIDC -> state.update { it.copy(oidcToken = null, oidcError = null) }
             TokenType.OIDC_RAR -> state.update { it.copy(oidcRarToken = null, oidcRarError = null) }
             TokenType.AUTH_GRANT -> state.update { it.copy(authGrantToken = null, authGrantError = null) }
         }
     }
+
+    /**
+     * True when the applied Journey config has no `oidc` block but an SSO session exists.
+     * session() reads DataStore-backed storage and can itself throw, so it is guarded.
+     */
+    private suspend fun journeyNoOidc(): Boolean =
+        journeyHasOidc.not() && runCatching { journey?.session() }.getOrNull() != null
 
     // Journey Token Operations
     private fun journeyAccessToken() {
@@ -102,15 +111,17 @@ class TokenViewModel : ViewModel() {
                 journey?.journeyUser()?.let {
                     when (val result = it.token()) {
                         is Failure -> state.update { state ->
-                            state.copy(journeyToken = null, journeyError = result.value)
+                            state.copy(journeyToken = null, journeyError = result.value, journeyNoOidc = false)
                         }
                         is Success -> state.update { state ->
-                            state.copy(journeyToken = result.value, journeyError = null)
+                            state.copy(journeyToken = result.value, journeyError = null, journeyNoOidc = false)
                         }
                     }
-                } ?: state.update { it.copy(journeyToken = null, journeyError = null) }
+                } ?: run {
+                    state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = journeyNoOidc()) }
+                }
             } catch (_: Exception) {
-                state.update { it.copy(journeyToken = null, journeyError = null) }
+                state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = journeyNoOidc()) }
             }
         }
     }
@@ -122,7 +133,13 @@ class TokenViewModel : ViewModel() {
             } catch (_: Exception) {
                 // ignore revoke errors
             }
-            state.update { it.copy(journeyToken = null, journeyError = null) }
+            state.update {
+                it.copy(
+                    journeyToken = null,
+                    journeyError = null,
+                    journeyNoOidc = journeyNoOidc()
+                )
+            }
         }
     }
 
@@ -132,15 +149,15 @@ class TokenViewModel : ViewModel() {
                 journey?.journeyUser()?.let {
                     when (val result = it.refresh()) {
                         is Failure -> state.update { state ->
-                            state.copy(journeyToken = null, journeyError = result.value)
+                            state.copy(journeyToken = null, journeyError = result.value, journeyNoOidc = false)
                         }
                         is Success -> state.update { state ->
-                            state.copy(journeyToken = result.value, journeyError = null)
+                            state.copy(journeyToken = result.value, journeyError = null, journeyNoOidc = false)
                         }
                     }
-                } ?: state.update { it.copy(journeyToken = null, journeyError = null) }
+                } ?: state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = journeyNoOidc()) }
             } catch (_: Exception) {
-                state.update { it.copy(journeyToken = null, journeyError = null) }
+                state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = journeyNoOidc()) }
             }
         }
     }

@@ -326,7 +326,9 @@ class DeviceManagementViewModel(
     }
 
     private suspend fun buildDeviceClient(): DeviceClient? {
-        val user = journey?.user() ?: return null
+        // user() throws IllegalStateException for a Journey-only config (no OIDC module)
+        // with a stored SSO session — treat it as no device client.
+        val user = runCatching { journey?.user() }.getOrNull() ?: return null
         return DeviceClient {
             ssoTokenString = user.session().value
             serverUrl = URL("https://openam-sdks.forgeblocks.com/am")
