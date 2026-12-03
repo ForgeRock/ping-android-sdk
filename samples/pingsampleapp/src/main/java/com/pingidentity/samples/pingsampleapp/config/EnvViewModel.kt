@@ -273,9 +273,18 @@ internal fun logKeyToLogger(log: String?): Logger =
     }
 
 internal fun buildJourney(config: JourneyConfigState) {
-    // The `oidc` block is optional (SDKS-5588); writing one with empty fields would fail
-    // construction, so build without OIDC when the config carries no client details.
-    val hasOidc = config.clientId.isNotBlank()
+    // The `oidc` block is optional (SDKS-5588) and all-or-nothing: all three client details
+    // present → build with OIDC; none → build journey-only. Keying the decision off clientId
+    // alone would silently drop a config that supplies only discoveryEndpoint/redirectUri, so
+    // a partial set is refused with a logged warning and no OIDC module instead.
+    val oidcDetails = listOf(config.clientId, config.discoveryEndpoint, config.redirectUri)
+    val hasOidc = oidcDetails.all { it.isNotBlank() }
+    if (!hasOidc && oidcDetails.any { it.isNotBlank() }) {
+        Logger.STANDARD.w(
+            "Journey config '${config.display}' has partial OIDC details (clientId, " +
+                    "discoveryEndpoint and redirectUri are all required) — building without OIDC"
+        )
+    }
     journeyHasOidc = hasOidc
     Journey(
         buildJsonObject {

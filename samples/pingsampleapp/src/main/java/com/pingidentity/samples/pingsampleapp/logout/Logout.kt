@@ -83,6 +83,26 @@ fun Logout(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
 
+                // Server-side sign-off failure from the last logout attempt. The session row
+                // disappears (the local token is cleared regardless) but the user must know
+                // the remote sign-off did not succeed.
+                state.error?.let { error ->
+                    Card(
+                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+
                 // Logout All button - enabled only when there are active sessions
                 val hasActiveSessions = state.journey || state.daVinci || state.oidc ||
                     state.oidcRar || state.oidcDeviceClient
