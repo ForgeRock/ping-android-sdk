@@ -23,7 +23,12 @@ internal fun OidcError.userMessage(): String = when (this) {
     is OidcError.Unknown -> cause.describe()
 }
 
-private fun Throwable.describe(): String = when (val c = cause) {
-    is ApiException -> "HTTP ${c.status}: ${c.content}"
-    else -> c?.message ?: message ?: "Unexpected error"
+private fun Throwable.describe(): String = when {
+    // A directly-received ApiException carries its own status/content (its cause is null),
+    // so check the receiver before falling through to the nested-cause handling below.
+    this is ApiException -> "HTTP $status: $content"
+    else -> when (val c = cause) {
+        is ApiException -> "HTTP ${c.status}: ${c.content}"
+        else -> c?.message ?: message ?: "Unexpected error"
+    }
 }

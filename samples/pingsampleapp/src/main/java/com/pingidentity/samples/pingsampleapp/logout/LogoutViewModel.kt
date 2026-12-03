@@ -29,6 +29,8 @@ data class LogoutState(
     val oidc: Boolean = false,
     val oidcRar: Boolean = false,
     val oidcDeviceClient: Boolean = false,
+    // Last logout/sign-off failure, shown until the next logout attempt clears it.
+    val error: String? = null,
 )
 class LogoutViewModel: ViewModel() {
     val state = MutableStateFlow(LogoutState())
@@ -53,20 +55,37 @@ class LogoutViewModel: ViewModel() {
                 oidc = web?.user() != null,
                 oidcRar = rarWeb?.user() != null,
                 oidcDeviceClient = oidcDeviceClient?.user() != null,
+                // listLogoutOptions() is a refresh, not a user action: keep any error from
+                // the last logout visible so a failed server sign-off stays reportable.
+                error = state.value.error,
             )
         }
     }
+
+    /**
+     * Signs off the SSO-only Journey session. Workflow.signOff() never throws — it returns
+     * Result.failure for a failed server sign-off (the local token is deleted regardless, by
+     * design in the Session module) — so the failure must be inspected, not caught.
+     * @return An error message when remote sign-off failed, null on success.
+     */
+    private suspend fun signOffJourneyNoOidc(): String? =
+        journey?.signOff()?.fold(
+            onSuccess = { null },
+            onFailure = { "Journey sign-off failed: ${it.message ?: "unexpected error"}" },
+        )
 
     fun logoutJourney(onCompleted: () -> Unit) {
         viewModelScope.launch {
             // Compute fresh rather than trusting listLogoutOptions() to have run first —
             // a fast tap on a fresh screen would otherwise see the default (false).
-            if (journeyNoOidc()) {
+            val error = if (journeyNoOidc()) {
                 // SSO-only session: no OIDC user; signOff ends the AM session directly.
-                journey?.signOff()
+                signOffJourneyNoOidc()
             } else {
                 runCatching { journey?.journeyUser()?.logout() }
+                    .exceptionOrNull()?.let { "Journey logout failed: ${it.message ?: "unexpected error"}" }
             }
+            state.value = state.value.copy(error = error)
             onCompleted()
         }
     }
@@ -101,19 +120,28 @@ class LogoutViewModel: ViewModel() {
 
     fun logoutAll(onCompleted: () -> Unit) {
         viewModelScope.launch {
-            // Logout from all active sessions
+            // Logout from all active sessions. Each attempt is independent — a failure is
+            // collected and reported, but does not stop the remaining sign-outs.
+            val errors = mutableListOf<String>()
             try {
                 if (journeyNoOidc()) {
                     // SSO-only Journey session: no OIDC user exists (see logoutJourney).
-                    runCatching { journey?.signOff() }
+                    // signOff() returns Result.failure instead of throwing — inspect it.
+                    signOffJourneyNoOidc()?.let { errors.add(it) }
                 } else {
                     runCatching { journey?.journeyUser()?.logout() }
+                        .onFailure { errors.add("Journey logout failed: ${it.message ?: "unexpected error"}") }
                 }
                 runCatching { daVinci?.davinciUser()?.logout() }
+                    .onFailure { errors.add("DaVinci logout failed: ${it.message ?: "unexpected error"}") }
                 runCatching { web?.user()?.logout() }
+                    .onFailure { errors.add("OIDC Web logout failed: ${it.message ?: "unexpected error"}") }
                 runCatching { rarWeb?.user()?.logout() }
+                    .onFailure { errors.add("OIDC RAR logout failed: ${it.message ?: "unexpected error"}") }
                 runCatching { oidcDeviceClient?.user()?.logout() }
+                    .onFailure { errors.add("Device Auth Grant logout failed: ${it.message ?: "unexpected error"}") }
             } finally {
+                state.value = state.value.copy(error = errors.takeIf { it.isNotEmpty() }?.joinToString("; "))
                 onCompleted()
             }
         }
