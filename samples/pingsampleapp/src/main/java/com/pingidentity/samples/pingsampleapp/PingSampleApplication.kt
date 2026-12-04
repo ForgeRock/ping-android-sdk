@@ -126,16 +126,26 @@ class PingSampleApplication : Application() {
             // AUTHENTICATION_FAILED while it is still completing device check-in
             // (observed on ephemeral CI runners), and FirebaseMessaging does not
             // retry on its own — so retry with backoff here until it succeeds.
-            val deviceToken = retryWithBackoff("Firebase token") {
-                FirebaseMessaging.getInstance().token.await()
-            }
+            // The retry lives INSIDE the recoverable-error try: a Firebase outage
+            // must log and continue initialization (as before the retry existed),
+            // not abort initializeSdkClients — aborting would skip the OATH client
+            // init, leave oathClientDeferred uncompleted and crash the app at
+            // startup (the launch block has no exception handler).
             try {
+                val deviceToken = retryWithBackoff("Firebase token") {
+                    FirebaseMessaging.getInstance().token.await()
+                }
                 pushClient.setDeviceToken(deviceToken)
                 diagnosticLogger.i("PingSampleApplication: Firebase device token set")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Rethrow BEFORE the IllegalStateException handler: on the JVM
+                // CancellationException extends IllegalStateException, so the
+                // handler below would otherwise swallow coroutine cancellation.
+                throw e
             } catch (e: IllegalStateException) {
                 diagnosticLogger.e("Firebase not configured properly", e)
             } catch (e: Exception) {
-                diagnosticLogger.w("Failed to set Firebase device token", e)
+                diagnosticLogger.w("Failed to get or set Firebase device token", e)
             }
 
             // Initialize OATH client

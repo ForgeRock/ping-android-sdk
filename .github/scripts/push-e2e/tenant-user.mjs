@@ -122,7 +122,9 @@ function randomPassword() {
 
 // Delete push-e2e-* users left behind by runs that were killed before their teardown ran.
 async function sweep(token) {
-  const query = new URLSearchParams({ _queryFilter: `userName sw "${PREFIX}"`, _fields: 'userName' });
+  // _id must be requested explicitly: with _fields set, the response contains
+  // ONLY the listed fields, and the DELETE below needs user._id.
+  const query = new URLSearchParams({ _queryFilter: `userName sw "${PREFIX}"`, _fields: 'userName,_id' });
   const res = await idm(token, `?${query}`);
   if (res.status !== 200) {
     log(`sweep skipped: query returned HTTP ${res.status} (${describe(res)})`);
@@ -194,7 +196,17 @@ function publish({ userName, password, userId }) {
 async function deleteUser(token, userId) {
   let last = '';
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const res = await idm(token, `/${userId}`, { method: 'DELETE', headers: { 'If-Match': '*' } });
+    // Catch request-level failures (network errors, aborts) here too, so they
+    // get the same retries as unsuccessful HTTP responses instead of leaving
+    // the loop on the first transient rejection.
+    let res;
+    try {
+      res = await idm(token, `/${userId}`, { method: 'DELETE', headers: { 'If-Match': '*' } });
+    } catch (error) {
+      last = String(error?.message ?? error).slice(0, 200);
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      continue;
+    }
     if (res.status === 200 || res.status === 204 || res.status === 404) {
       log(`deleted test user ${userId} (HTTP ${res.status})`);
       return true;

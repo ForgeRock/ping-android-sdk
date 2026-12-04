@@ -42,24 +42,13 @@ adb shell pm grant "${SAMPLE_APP_PKG:?}" android.permission.CAMERA
 adb shell pm grant "$SAMPLE_APP_PKG" android.permission.POST_NOTIFICATIONS
 
 # --- resolve the SDK root ---------------------------------------------------
-# Fall back through the known runner locations so the geometry patch and the
-# poster service can find Toren1BD.posters even if ANDROID_HOME is not exported.
+# Fall back through the known runner locations so the poster service can find
+# Toren1BD.posters even if ANDROID_HOME is not exported. (The poster geometry
+# itself is patched pre-boot by the "Patch poster geometry (pre-boot)" workflow
+# step — the emulator reads the file at boot.)
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export ANDROID_HOME="$SDK_ROOT"
 export EMULATOR_RESOURCES_DIR="${SDK_ROOT}/emulator/resources"
-
-# --- virtual-scene poster geometry -------------------------------------------
-# Patch the Toren1BD scene so the `table` poster sits flat, centered, close to
-# the camera (the QR must fill the scanner's view). Keep a backup; the emulator
-# reads this file at boot.
-RESOURCES="${EMULATOR_RESOURCES_DIR}/Toren1BD.posters"
-if [ ! -f "$RESOURCES" ]; then
-  echo "::error::Toren1BD.posters not found at $RESOURCES"
-  ls "${EMULATOR_RESOURCES_DIR}" || true
-  exit 1
-fi
-cp "$RESOURCES" "$RESOURCES.bak"
-python3 .github/scripts/push-e2e/patch-poster-geometry.py
 
 # --- poster service -----------------------------------------------------------
 # npm install in a subshell (failure tolerated: node_modules may be cached),
@@ -92,10 +81,15 @@ else
   # token and let the runner skip server-side cleanup too — the run then requires the
   # user to have no registered push device at start (first run on a clean user).
   if [ -n "${SVCACCT_ID:-}" ] && [ -n "${SVCACCT_JWK:-}" ]; then
-    export PUSH_E2E_ADMIN_TOKEN="$(
+    # Assign BEFORE exporting: `export VAR="$(cmd)"` reports export's own exit
+    # status, so under `set -e` a failed mint would NOT stop the script and the
+    # run would continue without a token, failing later with an unrelated error.
+    PUSH_E2E_ADMIN_TOKEN="$(
       AIC_HOST="${PUSH_E2E_HOST:?}" \
         node .github/scripts/push-e2e/mint-admin-token.mjs
     )"
+    [ -n "$PUSH_E2E_ADMIN_TOKEN" ] || { echo "::error::admin token minting returned no token"; exit 1; }
+    export PUSH_E2E_ADMIN_TOKEN
   else
     unset PUSH_E2E_ADMIN_TOKEN
     echo "no service-account credentials; skipping device cleanup — the fixed user must have no registered push device"

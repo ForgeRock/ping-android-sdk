@@ -185,9 +185,17 @@ jobs:
   # demand via a maintainer's "/run-push-e2e [host] [realm]" PR comment (which also
   # selects the target tenant). Skipped for forks (tenant + Firebase secrets
   # unavailable there).
+  #
+  # SECURITY: the head_repo == github.repository check is the fork gate and must
+  # cover EVERY event path. For issue_comment, `github.event_name != 'pull_request'`
+  # is vacuously true, so without the head_repo check a maintainer's
+  # /run-push-e2e (or /run-ci) comment on a FORK PR would check out and run the
+  # fork's code with the service-account JWK, Firebase config and passwords in
+  # scope (the classic "pwn request"; see GitHub's pull_request_target guidance).
+  # resolve-context resolves head_repo for all event types.
   push-aic-integration-tests:
     name: Push AIC integration tests
-    if: ${{ vars.ENABLE_PUSH_E2E_TESTS == 'true' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ vars.ENABLE_PUSH_E2E_TESTS == 'true' && github.actor != 'dependabot[bot]' && needs.resolve-context.outputs.head_repo == github.repository }}
     needs:
       - resolve-context
       - copyright-check
@@ -386,9 +394,8 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            const command = '${{ needs.resolve-context.outputs.push_e2e_comment }}' === 'true'
-              ? '/run-push-e2e'
-              : '/run-ci';
+            const isPushE2E = '${{ needs.resolve-context.outputs.push_e2e_comment }}' === 'true';
+            const command = isPushE2E ? '/run-push-e2e' : '/run-ci';
             const results = [
               '${{ needs.copyright-check.result }}',
               '${{ needs.build-and-test.result }}',
@@ -400,12 +407,21 @@ jobs:
               '${{ needs.mend-sast-scan.result }}',
             ];
             const allPassed = results.every(r => r === 'success' || r === 'skipped');
+            // For /run-push-e2e the requested test must have ACTUALLY run and
+            // passed: "skipped" is not a pass (e.g. ENABLE_PUSH_E2E_TESTS off),
+            // and a failed resolve-context (bad host argument) skips every
+            // dependent job — reporting success there would hide the failure.
+            // /run-ci keeps the looser rule: its jobs may legitimately be
+            // skipped (repo variables off) and the command still did its job.
+            const resolveOk = '${{ needs.resolve-context.result }}' === 'success';
+            const pushOk = '${{ needs.push-aic-integration-tests.result }}' === 'success';
+            const passed = isPushE2E ? (resolveOk && pushOk) : allPassed;
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
-              body: allPassed
+              body: passed
                 ? `✅ \`${command}\` — CI passed. [View run](${runUrl})`
                 : `❌ \`${command}\` — CI failed. [View run](${runUrl})`
             });
@@ -413,5 +429,5 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               comment_id: context.payload.comment.id,
-              content: allPassed ? 'rocket' : '-1'
+              content: passed ? 'rocket' : '-1'
             });

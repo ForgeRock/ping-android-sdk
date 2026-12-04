@@ -133,6 +133,12 @@ async function adb(args, opts = {}) {
   return execFile('adb', [...ADB_ARGS, ...args], {
     encoding: 'utf8',
     maxBuffer: 8_388_608,
+    // Per-call bound: the polling loops check their deadlines only BETWEEN adb
+    // calls, so a single wedged `adb shell` (offline emulator, stuck
+    // uiautomator dump) would otherwise hang until the job timeout with no
+    // diagnostics. Callers override via opts when they need longer.
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
     ...opts,
   });
 }
@@ -392,6 +398,12 @@ async function deleteServerDevices() {
     signal: AbortSignal.timeout(30_000),
   });
   const json = await response.json();
+  if (!response.ok) {
+    // Fail here, with the real cause: iterating a 401/403/404 body silently
+    // deletes nothing, and the run then dies later with the misleading
+    // "Expected exactly one pushauth:// registration URI" error.
+    throw new Error(`Listing push devices failed: HTTP ${response.status} ${JSON.stringify(json).slice(0, 300)}`);
+  }
   for (const device of json.result ?? []) {
     const id = device.uuid ?? device._id;
     // 200 with the deleted payload = success on this endpoint; 404 = already gone.

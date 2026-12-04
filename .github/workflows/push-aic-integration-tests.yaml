@@ -107,7 +107,10 @@ on:
         options:
           - none
           - sdks
-        default: none
+        # Must pair with push_user_per_run's default: tenant_key=none cannot create
+        # the disposable per-run user, so a dispatch with both defaults would fail
+        # in the Resolve tenant step before any test ran.
+        default: sdks
       push_host:
         description: Tenant host (must match the tenant key's host in the tenant map)
         type: string
@@ -186,7 +189,11 @@ jobs:
         env:
           TENANT_KEY: ${{ inputs.tenant_key || '' }}
           PUSH_HOST_EXPECTED: ${{ inputs.push_host }}
-          PUSH_USER_PER_RUN: ${{ inputs.push_user_per_run || 'true' }}
+          # Boolean input passed through WITHOUT a `|| 'true'` fallback: GitHub
+          # expressions treat false as falsy, so `inputs.x || 'true'` would turn an
+          # explicit push_user_per_run=false into 'true' and make fixed-user mode
+          # impossible. The input has its own default, so no fallback is needed.
+          PUSH_USER_PER_RUN: ${{ inputs.push_user_per_run }}
         run: |
           set -euo pipefail
           if [ -n "${SVCACCT_JWK__CALLED:-}" ] && [ -z "${TENANT_KEY:-}" ]; then
@@ -309,6 +316,27 @@ jobs:
       # ---------------------------------------------------------------------
       # Emulator + poster service + flows
       # ---------------------------------------------------------------------
+
+      # Patch the virtual-scene poster geometry BEFORE the emulator boots: the
+      # emulator reads Toren1BD.posters when the AVD starts, so patching it only
+      # in the post-boot harness risks the camera rendering the unpatched table
+      # (the QR must sit flat, centered, close to the camera for ML Kit to
+      # decode it). The step must run before "Run push e2e flows on emulator",
+      # which boots the emulator via android-emulator-runner.
+      - name: Patch poster geometry (pre-boot)
+        run: |
+          # Mirror run-on-emulator.sh's SDK root resolution: the patch script
+          # reads ANDROID_HOME (the runner presets /usr/local/lib/android/sdk).
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK_ROOT"
+          RESOURCES="${SDK_ROOT}/emulator/resources/Toren1BD.posters"
+          if [ ! -f "$RESOURCES" ]; then
+            echo "::error::Toren1BD.posters not found at $RESOURCES"
+            ls "${SDK_ROOT}/emulator/resources" || true
+            exit 1
+          fi
+          cp "$RESOURCES" "$RESOURCES.bak"
+          python3 .github/scripts/push-e2e/patch-poster-geometry.py
 
       # The virtual-scene poster geometry (table poster in front of the camera)
       # and the AVD config (-camera-back virtualscene) make the emulator's

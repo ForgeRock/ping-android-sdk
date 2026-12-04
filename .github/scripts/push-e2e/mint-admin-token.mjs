@@ -90,6 +90,10 @@ const response = await fetch(`https://${AIC_HOST}/am/oauth2/access_token`, {
     'Accept-API-Version': 'protocol=1.0,resource=1.0',
   },
   body,
+  // Bound the exchange so a stalled token endpoint cannot hang the caller —
+  // tenant-user.mjs' delete step only has a 3-minute budget, and
+  // run-on-emulator.sh blocks on this script before starting the flows.
+  signal: AbortSignal.timeout(30_000),
 });
 
 const json = await response.json();
