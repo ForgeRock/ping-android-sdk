@@ -1,26 +1,37 @@
 {
   "project_info": {
-    "project_number": "425224784438",
-    "project_id": "acme-authenticator-c2d88",
-    "storage_bucket": "acme-authenticator-c2d88.appspot.com"
+    "project_number": "1003293418438",
+    "firebase_url": "https://forgerock-authenticator-9bfed.firebaseio.com",
+    "project_id": "forgerock-authenticator-9bfed",
+    "storage_bucket": "forgerock-authenticator-9bfed.appspot.com"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:425224784438:android:56870e9c9484be9b816697",
+        "mobilesdk_app_id": "1:1003293418438:android:991ec4977f044769",
         "android_client_info": {
           "package_name": "com.pingidentity.samples.pingsampleapp"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1003293418438-74kgtfbim95ce8f9b131boddrj98ecsr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": ""
+          "current_key": "AIzaSyCPW_v_rNmUkomwRS53dmtHU_xrPJsmHqA"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1003293418438-74kgtfbim95ce8f9b131boddrj98ecsr.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
