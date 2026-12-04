@@ -42,13 +42,30 @@ adb shell pm grant "${SAMPLE_APP_PKG:?}" android.permission.CAMERA
 adb shell pm grant "$SAMPLE_APP_PKG" android.permission.POST_NOTIFICATIONS
 
 # --- resolve the SDK root ---------------------------------------------------
-# Fall back through the known runner locations so the poster service can find
-# Toren1BD.posters even if ANDROID_HOME is not exported. (The poster geometry
-# itself is patched pre-boot by the "Patch poster geometry (pre-boot)" workflow
-# step — the emulator reads the file at boot.)
+# Fall back through the known runner locations so the geometry patch and the
+# poster service can find Toren1BD.posters even if ANDROID_HOME is not exported.
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export ANDROID_HOME="$SDK_ROOT"
 export EMULATOR_RESOURCES_DIR="${SDK_ROOT}/emulator/resources"
+
+# --- virtual-scene poster geometry -------------------------------------------
+# Patch the Toren1BD scene so the `table` poster sits flat, centered, close to
+# the camera (the QR must fill the scanner's view). Keep a backup.
+#
+# Runs POST-boot (inside the emulator-runner's script) on purpose: Toren1BD.posters
+# ships with the EMULATOR package, which android-emulator-runner installs just
+# before booting — a pre-boot workflow step fails with "Toren1BD.posters not
+# found" (run 47403826515). The virtual scene reads the file when the camera
+# opens, so a post-boot patch still applies to the QR scan; validated green on
+# runs 43341495845/43489670319.
+RESOURCES="${EMULATOR_RESOURCES_DIR}/Toren1BD.posters"
+if [ ! -f "$RESOURCES" ]; then
+  echo "::error::Toren1BD.posters not found at $RESOURCES"
+  ls "${EMULATOR_RESOURCES_DIR}" || true
+  exit 1
+fi
+cp "$RESOURCES" "$RESOURCES.bak"
+python3 .github/scripts/push-e2e/patch-poster-geometry.py
 
 # --- poster service -----------------------------------------------------------
 # npm install in a subshell (failure tolerated: node_modules may be cached),

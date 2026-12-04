@@ -317,27 +317,6 @@ jobs:
       # Emulator + poster service + flows
       # ---------------------------------------------------------------------
 
-      # Patch the virtual-scene poster geometry BEFORE the emulator boots: the
-      # emulator reads Toren1BD.posters when the AVD starts, so patching it only
-      # in the post-boot harness risks the camera rendering the unpatched table
-      # (the QR must sit flat, centered, close to the camera for ML Kit to
-      # decode it). The step must run before "Run push e2e flows on emulator",
-      # which boots the emulator via android-emulator-runner.
-      - name: Patch poster geometry (pre-boot)
-        run: |
-          # Mirror run-on-emulator.sh's SDK root resolution: the patch script
-          # reads ANDROID_HOME (the runner presets /usr/local/lib/android/sdk).
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          export ANDROID_HOME="$SDK_ROOT"
-          RESOURCES="${SDK_ROOT}/emulator/resources/Toren1BD.posters"
-          if [ ! -f "$RESOURCES" ]; then
-            echo "::error::Toren1BD.posters not found at $RESOURCES"
-            ls "${SDK_ROOT}/emulator/resources" || true
-            exit 1
-          fi
-          cp "$RESOURCES" "$RESOURCES.bak"
-          python3 .github/scripts/push-e2e/patch-poster-geometry.py
-
       # The virtual-scene poster geometry (table poster in front of the camera)
       # and the AVD config (-camera-back virtualscene) make the emulator's
       # camera render the QR. google_apis_playstore is required: FCM needs Play
