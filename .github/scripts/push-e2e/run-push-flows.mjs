@@ -766,8 +766,13 @@ async function runStep(name, fn) {
   const started = Date.now();
   try {
     const result = await fn();
-    logRun(`step: ${name} done in ${Date.now() - started}ms${typeof result === 'string' ? ` (${result})` : ''}`);
-    stepOutcomes.push(`${name} — done in ${Date.now() - started}ms${typeof result === 'string' ? ` (${result})` : ''}`);
+    // Result VALUES are never logged or stored: some steps return secrets
+    // (the full pushauth:// URI with its registration secret, raw tokenIds),
+    // and these strings reach the world-readable run log, summary and CI
+    // output. A step that wants to report detail logs a non-secret message
+    // itself (e.g. the URI step's "content withheld from log").
+    logRun(`step: ${name} done in ${Date.now() - started}ms`);
+    stepOutcomes.push(`${name} — done in ${Date.now() - started}ms`);
     return result;
   } catch (error) {
     logRun(`step: ${name} FAILED after ${Date.now() - started}ms: ${error?.message ?? error}`);

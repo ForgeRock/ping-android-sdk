@@ -99,9 +99,17 @@ const response = await fetch(`https://${AIC_HOST}/am/oauth2/access_token`, {
 // Read the status BEFORE parsing: a proxy error page (HTML 502) makes
 // response.json() throw a parse error that hides the actual HTTP status.
 if (!response.ok) {
+  // Report status + the OAuth-standard error fields ONLY — never the raw
+  // body: an authentication error response must not reach diagnostics
+  // (stderr here, then mintToken()'s error, then the workflow log).
   let detail = '';
   try {
-    detail = JSON.stringify(await response.json()).slice(0, 300);
+    const errJson = await response.json();
+    const parts = [];
+    if (errJson?.error !== undefined) parts.push(`error=${errJson.error}`);
+    if (errJson?.error_description !== undefined) parts.push(`error_description=${String(errJson.error_description).slice(0, 160)}`);
+    if (!parts.length) parts.push('(no OAuth error fields)');
+    detail = parts.join(' ');
   } catch {
     detail = '(non-JSON body)';
   }
