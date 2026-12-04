@@ -90,9 +90,11 @@ configurations.all {
 }
 
 dependencies {
-    // Ping SDK — official 2.3.0 release artifacts from Maven Central (group com.pingidentity.sdks).
+    // Ping SDK — official release artifacts from Maven Central (group com.pingidentity.sdks).
     // To develop against local SDK sources instead, swap these for project(":...") references.
-    val sdkVersion = "2.3.0"
+    // Version lives in gradle/libs.versions.toml (com-pingidentity-sdks) per AGENTS.md —
+    // no hardcoded versions in build scripts.
+    val sdkVersion = libs.versions.com.pingidentity.sdks.get()
     implementation("com.pingidentity.sdks:android:$sdkVersion")
     implementation("com.pingidentity.sdks:device-id:$sdkVersion")
     implementation("com.pingidentity.sdks:device-profile:$sdkVersion")

@@ -96,9 +96,22 @@ const response = await fetch(`https://${AIC_HOST}/am/oauth2/access_token`, {
   signal: AbortSignal.timeout(30_000),
 });
 
-const json = await response.json();
-if (!response.ok || !json.access_token) {
-  console.error(`Token exchange failed: HTTP ${response.status} ${JSON.stringify(json).slice(0, 300)}`);
+// Read the status BEFORE parsing: a proxy error page (HTML 502) makes
+// response.json() throw a parse error that hides the actual HTTP status.
+if (!response.ok) {
+  let detail = '';
+  try {
+    detail = JSON.stringify(await response.json()).slice(0, 300);
+  } catch {
+    detail = '(non-JSON body)';
+  }
+  console.error(`Token exchange failed: HTTP ${response.status} ${detail}`);
+  process.exit(1);
+}
+
+const json = await response.json().catch(() => null);
+if (!json?.access_token) {
+  console.error('Token exchange failed: HTTP 200 response without a valid JSON access_token');
   process.exit(1);
 }
 

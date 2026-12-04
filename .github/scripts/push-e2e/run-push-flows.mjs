@@ -36,7 +36,7 @@
 //   PUSH_E2E_TIMEOUT_MS overall deadline per flow                       (default 120000)
 
 import { execFile as execFileCallback } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { promisify } from 'node:util';
 
 const execFile = promisify(execFileCallback);
@@ -96,8 +96,10 @@ function summarizeBody(text) {
     return `text[${text.length}] ${text.slice(0, 120).replace(/\s+/g, ' ')}`;
   }
   const parts = [];
-  if (json.tokenId) parts.push(`tokenId=${String(json.tokenId).slice(0, 12)}...`);
-  if (json.authId) parts.push(`authId=${String(json.authId).slice(0, 12)}...`);
+  // Presence markers only: tokenId/authId are credentials — never log even a
+  // prefix of them (CI output and the run log are world-readable).
+  if (json.tokenId) parts.push(`tokenId=<present ${String(json.tokenId).length} chars>`);
+  if (json.authId) parts.push(`authId=<present ${String(json.authId).length} chars>`);
   if (Array.isArray(json.callbacks)) {
     parts.push(`callbacks=[${json.callbacks.map((cb) => cb.type).join(', ')}]`);
   }
@@ -197,8 +199,11 @@ function findNodeBounds(source, needle) {
     }
     const desc = markup.match(/content-desc="([^"]*)"/);
     const text = markup.match(/\btext="([^"]*)"/);
-    const label = (desc?.[1] ?? '') || (text?.[1] ?? '');
-    if (!label.includes(needle)) {
+    // Match the needle against BOTH attributes independently: a node can carry
+    // both (e.g. text="Approve" + content-desc="Confirm sign-in"), and the
+    // needle may sit in either one.
+    const matches = (attr) => attr?.[1]?.includes(needle);
+    if (!matches(desc) && !matches(text)) {
       continue;
     }
     const bounds = markup.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
@@ -279,9 +284,30 @@ async function amAuthenticate(tree, { zeroPage = true, cookies = new Map(), body
   }
   const json = await response.json();
   if (!response.ok) {
-    throw new Error(`AM ${tree} failed: HTTP ${response.status} ${JSON.stringify(json).slice(0, 400)} | zeroPage=${zeroPage} cookies=[${[...cookies.keys()].join(',')}] bodyLen=${body.length}`);
+    // Describe WITHOUT the raw body: AM authentication responses can carry
+    // authIds, callback values (including the pushauth registration URI and
+    // its secret in a HiddenValueCallback) — none of which may reach the
+    // world-readable CI log. Status + allowlisted fields only.
+    throw new Error(`AM ${tree} failed: HTTP ${response.status} ${describeAmError(json)} | zeroPage=${zeroPage} cookies=[${[...cookies.keys()].join(',')}] bodyLen=${body.length}`);
   }
   return json;
+}
+
+// Allowlisted summary of an AM error payload — never the raw body.
+function describeAmError(json) {
+  if (!json || typeof json !== 'object') return '(non-object body)';
+  const parts = [];
+  if (json.code !== undefined) parts.push(`code=${json.code}`);
+  if (json.reason !== undefined) parts.push(`reason=${json.reason}`);
+  if (json.status !== undefined) parts.push(`status=${json.status}`);
+  if (json.message !== undefined) {
+    // AM's message can echo callback detail; cap it and strip anything that
+    // looks like a pushauth URI before it can reach the log.
+    const safe = String(json.message).replace(/pushauth:\/\/\S+/g, '<pushauth-uri>').slice(0, 160);
+    parts.push(`message=${safe}`);
+  }
+  if (!parts.length) parts.push(`keys=[${Object.keys(json).slice(0, 8).join(',')}]`);
+  return parts.join(' ');
 }
 
 // Never replay zero-page headers on continuations (breaks AM zero-page handling);
@@ -302,7 +328,9 @@ async function amResumeUntilToken(tree, amResponse, cookies, { timeoutMs = OVERA
       return json.tokenId;
     }
     if (!json.callbacks) {
-      throw new Error(`AM ${tree}: unexpected continuation response ${JSON.stringify(json).slice(0, 300)}`);
+      // Same rule as amAuthenticate: no raw response bodies in errors — an
+      // unexpected continuation response can still carry authId/callbacks.
+      throw new Error(`AM ${tree}: unexpected continuation response ${describeAmError(json)}`);
     }
     payload = continuationBody(json);
     await sleep(intervalMs);
@@ -355,6 +383,12 @@ async function resetAppData() {
 // happens asynchronously after app launch; a QR that decodes before it completes
 // makes registration fail with DeviceTokenMissingException.
 //
+// Only THIS launch's evidence counts: pm clear does not clear the logcat
+// buffer's earlier lines, so on a direct local rerun a stale
+// "Firebase device token set" from a previous launch would satisfy the gate
+// before the current app has a token. logcat -v time stamps every line; we
+// snapshot the device clock at run start and only accept lines newer than it.
+//
 // Fail-soft on purpose: the first CI run of this gate aborted the whole run at
 // 60 s even though the app was healthy — GMS on a freshly created runner emulator
 // can take longer than the window, and the run's own artifacts are the better
@@ -362,13 +396,23 @@ async function resetAppData() {
 // registration step fails with the precise SDK error instead of a gate guess.
 // The only hard requirement kept here is that the token must exist before a QR
 // could plausibly decode, so keep waiting as long as the budget allows.
-async function waitForFcmToken(timeoutMs = 120_000) {
+async function waitForFcmToken(timeoutMs = 120_000, sinceDeviceTime = null) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const out = await shell('logcat -d | grep -cE "Firebase device token set"');
-      if (out.trim() !== '0') {
-        return 'token set';
+      if (sinceDeviceTime) {
+        // Time-scoped: only lines stamped after this launch's snapshot.
+        const out = await shell(
+          `logcat -d -v time -T '${sinceDeviceTime}' | grep -cE "Firebase device token set"`,
+        );
+        if (out.trim() !== '0') {
+          return 'token set';
+        }
+      } else {
+        const out = await shell('logcat -d | grep -cE "Firebase device token set"');
+        if (out.trim() !== '0') {
+          return 'token set';
+        }
       }
     } catch {
       // logcat hiccup: keep polling
@@ -378,6 +422,20 @@ async function waitForFcmToken(timeoutMs = 120_000) {
   logRun('WARNING: FCM device token not seen in logcat within '
     + `${timeoutMs}ms; proceeding — registration will fail with the precise SDK error if it is truly missing`);
   return 'token NOT observed (continuing)';
+}
+
+// Device-clock snapshot (logcat -T format: "MM-DD HH:MM:SS.mmm") captured
+// BEFORE the flows launch the app; used by waitForFcmToken to ignore evidence
+// from earlier launches. Returns null if the device clock can't be read (the
+// gate then falls back to the whole-buffer scan).
+async function currentDeviceTime() {
+  try {
+    const out = await shell('date "+%m-%d %H:%M:%S.000"');
+    const stamp = out.trim();
+    return /^\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/.test(stamp) ? stamp : null;
+  } catch {
+    return null;
+  }
 }
 
 // Delete every push device registered for the test user on the AM side, so the
@@ -429,6 +487,12 @@ async function deleteServerDevices() {
       signal: AbortSignal.timeout(30_000),
     });
     const recheckJson = await recheck.json();
+    // Only a SUCCESSFUL re-list may prove absence: a failed one (503, auth
+    // error) yields no result array, and treating that as "gone" would start
+    // registration with the stale device still on the server.
+    if (!recheck.ok) {
+      throw new Error(`Re-listing push devices failed: HTTP ${recheck.status} ${JSON.stringify(recheckJson).slice(0, 300)}`);
+    }
     const stillThere = (recheckJson.result ?? []).some((d) => (d.uuid ?? d._id) === id);
     if (!stillThere) {
       console.log(`[push-e2e] server device ${id} deleted despite HTTP ${del.status} (re-listed: gone)`);
@@ -534,7 +598,13 @@ async function navigateToAccounts() {
 async function swipeUpCoords() {
   if (!swipeUpCoords.cache) {
     const size = await shell('wm size');
-    const match = size.match(/(\d+)x(\d+)/);
+    // wm size prints "Physical size: WxH" and, when a display override is set,
+    // an "Override size: WxH" AFTER it. The override is the active display —
+    // matching the first occurrence would use the physical size and swipe
+    // off-screen (run 8's 320x640 skin lesson).
+    const override = size.match(/Override size:\s*(\d+)x(\d+)/);
+    const physical = size.match(/Physical size:\s*(\d+)x(\d+)/);
+    const match = override ?? physical;
     const width = match ? Number(match[1]) : 1080;
     const height = match ? Number(match[2]) : 2340;
     const x = Math.round(width / 2);
@@ -556,11 +626,23 @@ async function scanQrViaApp() {
 }
 
 // Determines which state the scanner screen reached. Returns a human-readable
-// tag; never throws (the caller logs whatever it finds).
+// tag; never throws. The scan succeeded the moment the QR decoded — telemetry
+// about the scanner's UI state must not fail the registration step (all three
+// uiautomator retries can fail transiently while the app itself is fine; the
+// caller logs whatever tag it gets and the account check decides the outcome).
 async function waitForScannerState({ timeoutMs = 12_000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const source = await uiDump();
+    let source = '';
+    try {
+      source = await uiDump();
+    } catch (error) {
+      // Telemetry unavailable this iteration — keep polling until the window
+      // closes, then report unknown instead of throwing past the caller.
+      logRun(`scanner-state probe failed (will retry until window closes): ${error?.message ?? error}`);
+      await sleep(1_000);
+      continue;
+    }
     if (source.includes('Position QR code within frame')) {
       return 'camera-preview-live';
     }
@@ -629,57 +711,47 @@ async function dismissScannerIfOpen() {
 // Alternative: approve via the system notification's action button.
 async function approvePush(timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
+  const SHADE_RECHECK_MS = 10_000; // re-open the shade at most this often
+  let lastShadeCheck = 0;
   while (Date.now() < deadline) {
     const source = await uiDump();
     // 1) In-app response screen "Approve" button (PushNotificationActivity or
     //    NotificationResponseScreen).
-    let point = findNodeBounds(source, 'Approve');
+    const point = findNodeBounds(source, 'Approve');
     if (point) {
       await adb(['shell', 'input', 'tap', String(point.x), String(point.y)]);
       return 'in-app';
     }
-    // 2) System notification action button.
-    point = await notificationApproveAction();
-    if (point) {
-      await adb(['shell', 'input', 'tap', String(point.x), String(point.y)]);
-      return 'notification-action';
-    }
-    // 3) Pull the notification drawer open ONCE, look at it, then CLOSE it again.
-    //    Left open, the shade covers the app for the rest of the window: on some
-    //    emulators the in-app PushNotificationActivity (with the Approve button)
-    //    starts behind it and no uiDump ever sees the app's controls again.
-    if (!drawerOpened && Date.now() <= deadline - 20_000) {
-      drawerOpened = true;
+    // 2) Notification shade: re-inspect on EVERY poll iteration — the FCM
+    //    notification (with its Approve action) can arrive long after this
+    //    loop started, and a once-only check misses it. If the action button
+    //    is there, TAP IT WHILE THE SHADE IS OPEN: collapsing first would put
+    //    the app screen under the recorded coordinates and tap the wrong
+    //    thing. If it is not there, close the shade so the in-app activity
+    //    (which can start behind it) becomes visible again.
+    if (Date.now() <= deadline - 20_000 && Date.now() - lastShadeCheck >= SHADE_RECHECK_MS) {
+      lastShadeCheck = Date.now();
       await adb(['shell', 'cmd', 'statusbar', 'expand-notifications']);
       await sleep(1_500);
       const shade = await uiDump();
       const shadePoint = findNodeBounds(shade, 'Approve');
-      await adb(['shell', 'cmd', 'statusbar', 'collapse']);
-      await sleep(1_000);
       if (shadePoint) {
         await adb(['shell', 'input', 'tap', String(shadePoint.x), String(shadePoint.y)]);
+        await adb(['shell', 'cmd', 'statusbar', 'collapse']).catch(() => {});
         return 'notification-action';
       }
+      await adb(['shell', 'cmd', 'statusbar', 'collapse']);
+      await sleep(1_000);
     }
     await sleep(2_000);
   }
   throw new Error(`No Approve control appeared within ${timeoutMs}ms`);
 }
 
-let drawerOpened = false;
-
 async function notificationApproveAction() {
   // Notification action buttons are not in the accessibility tree of the app;
-  // read the notification's big-content view via dumpsys instead.
-  try {
-    const out = await shell('dumpsys notification --noredact | grep -A5 "android.text" | head -40');
-    if (out.includes('Approve')) {
-      // fall through: the drawer tap above brings the buttons on screen
-      return null;
-    }
-  } catch {
-    // ignore
-  }
+  // the shade inspection in approvePush() is the only way to see and tap them
+  // (dumpsys proves the notification exists but yields no tappable bounds).
   return null;
 }
 
@@ -694,12 +766,20 @@ async function runStep(name, fn) {
   try {
     const result = await fn();
     logRun(`step: ${name} done in ${Date.now() - started}ms${typeof result === 'string' ? ` (${result})` : ''}`);
+    stepOutcomes.push(`${name} — done in ${Date.now() - started}ms${typeof result === 'string' ? ` (${result})` : ''}`);
     return result;
   } catch (error) {
     logRun(`step: ${name} FAILED after ${Date.now() - started}ms: ${error?.message ?? error}`);
+    stepOutcomes.push(`${name} — FAILED after ${Date.now() - started}ms: ${error?.message ?? error}`);
     throw error;
   }
 }
+
+// Step outcomes of THIS invocation only, kept in memory. The run log file can
+// carry step lines from PREVIOUS runs (a local rerun reuses the same path), and
+// reconstructing the summary from the file would replay those stale outcomes in
+// a passing run's summary.
+const stepOutcomes = [];
 
 async function main() {
   const runStarted = Date.now();
@@ -725,17 +805,35 @@ async function main() {
   // registration fails with DeviceTokenMissingException (observed: a decode lost
   // that race even 90 s after a fresh pm clear, once). Wait for the SDK's own
   // "Firebase device token set" line before anything can scan.
-  await runStep('app: wait for FCM device token', () => waitForFcmToken(120_000));
+  //
+  // The deadline must COVER the app's own token retry window: the sample app
+  // retries getToken with backoff for 150 s (PingSampleApplication), so a gate
+  // shorter than that gives up while the app is still working — a token that
+  // lands at 130-150 s would then miss the scan. 165 s = 150 s retry budget +
+  // margin; a token still absent at the deadline is a genuine failure, so this
+  // gate now fails the step instead of warn-and-continuing past it.
+  await runStep('app: wait for FCM device token', async () => {
+    const sinceDeviceTime = await currentDeviceTime();
+    const status = await waitForFcmToken(165_000, sinceDeviceTime);
+    if (status !== 'token set') {
+      throw new Error(`FCM device token not set within the app's 150s retry window — registration would fail with DeviceTokenMissingException (${status})`);
+    }
+    return status;
+  });
 
   const regCookies = new Map();
-  const regTx = await runStep(`AM: start registration transaction (${TREE_REG})`, () =>
+  let regTx0 = await runStep(`AM: start registration transaction (${TREE_REG})`, () =>
     amAuthenticate(TREE_REG, { cookies: regCookies }),
   );
-  const regUri = await runStep('AM: extract pushauth:// registration URI', () => {
-    const uri = extractRegistrationUri(regTx);
-    logRun(`registration URI: ${uri.slice(0, 100)}...`);
+  const regUri0 = await runStep('AM: extract pushauth:// registration URI', () => {
+    const uri = extractRegistrationUri(regTx0);
+    logRun('registration URI obtained (content withheld from log)');
     return uri;
   });
+  // Mutable so the stale-frame retry can replace BOTH with a fresh transaction:
+  // by retry time the original authId can be past its ~120 s expiry.
+  let regTx = regTx0;
+  let regUri = regUri0;
   await runStep('poster: swap QR into virtual scene', () => posterSwap(regUri));
 
   await runStep('app: scan QR + wait for registration', () => scanQrViaApp());
@@ -747,9 +845,15 @@ async function main() {
     // Stale-frame decode errors are the POC's dominant transient failure; the
     // worker retried once there, we re-run the scan once here.
     logRun('account not visible yet; re-running scan once (stale-frame retry)');
-    await runStep('retry: dismiss scanner + re-swap QR + rescan', async () => {
+    await runStep('retry: fresh transaction + dismiss scanner + re-swap QR + rescan', async () => {
+      // A FRESH transaction: by retry time the original authId can be past its
+      // ~120 s expiry (first attempt can burn ~80+ s in waits), and re-posting
+      // the old URI would fail with "account never appeared" — a misleading
+      // cause. Restart the AM transaction and swap the new QR.
       await dismissScannerIfOpen();
-      // Re-swap the same transaction's URI: the QR may have expired server-side.
+      regTx = await amAuthenticate(TREE_REG, { cookies: regCookies });
+      regUri = extractRegistrationUri(regTx);
+      logRun(`retry using fresh registration URI (age of original: ${Math.round((Date.now() - runStarted) / 1000)}s since run start)`);
       await posterSwap(regUri);
       await scanQrViaApp();
     });
@@ -763,7 +867,7 @@ async function main() {
   const regToken = await runStep('AM: resume registration transaction -> tokenId', () =>
     amResumeUntilToken(TREE_REG, regTx, regCookies),
   );
-  logRun(`REGISTRATION OK tokenId=${regToken.slice(0, 16)}...`);
+  logRun('REGISTRATION OK');
 
   // ---------- Push authentication ----------
   const authCookies = new Map();
@@ -777,7 +881,7 @@ async function main() {
   const authToken = await runStep('AM: resume authentication transaction -> tokenId', () =>
     amResumeUntilToken(TREE_AUTH, authTx, authCookies),
   );
-  logRun(`AUTH OK tokenId=${authToken.slice(0, 16)}...`);
+  logRun('AUTH OK');
 
   printSummary(true, runStarted);
 }
@@ -805,18 +909,9 @@ function printSummary(passed, runStarted) {
   }
 }
 
-// Reconstructs the step outcomes from the run log so a failure shows which
-// steps succeeded before the failing one.
+// The step outcomes of the current invocation (in-memory — see stepOutcomes).
 function stepsSummary() {
-  try {
-    const content = readFileSync(RUN_LOG, 'utf8');
-    return content
-      .split('\n')
-      .filter((l) => / step: .* (done|FAILED) /.test(l))
-      .map((l) => `  ${l.replace(/^\[[^\]]+\] /, '')}`);
-  } catch {
-    return [];
-  }
+  return stepOutcomes.map((l) => `  ${l}`);
 }
 
 main().catch(async (error) => {

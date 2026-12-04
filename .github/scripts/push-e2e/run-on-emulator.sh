@@ -29,12 +29,23 @@ cd "${GITHUB_WORKSPACE:-$PWD}"
 # own failure until the step timeout / manual cancel). The emulator kill alone
 # was not enough — run 8 still hung — so also stop the poster service (a
 # background child that survives script exit) and any adb server wedge.
+# Every adb call here is host-side time-bounded (timeout 30): a wedged emulator
+# after the flows fail must not block the harness past its own exit — the flows
+# already bounded THEIR adb calls (run-push-flows.mjs adb()); these are the
+# bash-side leftovers the Node timeout cannot cover.
 POSTER_PID=""
 cleanup() {
   [ -n "$POSTER_PID" ] && kill "$POSTER_PID" 2>/dev/null || true
-  adb -s "${ANDROID_SERIAL:-emulator-5554}" emu kill >/dev/null 2>&1 || true
+  timeout 30 adb -s "${ANDROID_SERIAL:-emulator-5554}" emu kill >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+
+# Best-effort adb helper: like the flows' own calls, bounded so a stuck device
+# cannot hang the harness. Used for diagnostics/cleanup where failure must not
+# hide the runner's own exit status.
+adb_best_effort() {
+  timeout 30 adb "$@" >/dev/null 2>&1 || true
+}
 
 # --- install the sample app -----------------------------------------------
 adb install -r "${SAMPLE_APP_APK:?SAMPLE_APP_APK is not set}"
@@ -122,11 +133,13 @@ fi
 # the runner's status is captured with `|| STATUS=$?` — the kill + pull below MUST
 # run even when the flows fail, or the logcat witness never reaches the artifact
 # (that is exactly what happened on the first per-run-user CI run).
-adb logcat -c 2>/dev/null || true
+adb_best_effort logcat -c
 adb logcat -v time -f /sdcard/push-e2e-logcat.txt > /dev/null 2>&1 &
 LOGCAT_PID=$!
 STATUS=0
 node .github/scripts/push-e2e/run-push-flows.mjs || STATUS=$?
 kill "$LOGCAT_PID" 2>/dev/null || true
-adb pull /sdcard/push-e2e-logcat.txt push-e2e-logcat.txt > /dev/null 2>&1 || true
+# Bounded + best-effort: the runner's exit status below must reach the workflow
+# even when the emulator wedged after the flows ended.
+adb_best_effort pull /sdcard/push-e2e-logcat.txt push-e2e-logcat.txt
 exit "$STATUS"

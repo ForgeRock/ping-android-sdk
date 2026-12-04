@@ -121,32 +121,12 @@ class PingSampleApplication : Application() {
             pushClientDeferred.complete(pushClient)
             diagnosticLogger.i("PingSampleApplication: Push client initialized")
 
-            // Obtain the device token from Firebase and set it in the Push client.
-            // GMS on a freshly created emulator can fail the first token fetch with
-            // AUTHENTICATION_FAILED while it is still completing device check-in
-            // (observed on ephemeral CI runners), and FirebaseMessaging does not
-            // retry on its own — so retry with backoff here until it succeeds.
-            // The retry lives INSIDE the recoverable-error try: a Firebase outage
-            // must log and continue initialization (as before the retry existed),
-            // not abort initializeSdkClients — aborting would skip the OATH client
-            // init, leave oathClientDeferred uncompleted and crash the app at
-            // startup (the launch block has no exception handler).
-            try {
-                val deviceToken = retryWithBackoff("Firebase token") {
-                    FirebaseMessaging.getInstance().token.await()
-                }
-                pushClient.setDeviceToken(deviceToken)
-                diagnosticLogger.i("PingSampleApplication: Firebase device token set")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // Rethrow BEFORE the IllegalStateException handler: on the JVM
-                // CancellationException extends IllegalStateException, so the
-                // handler below would otherwise swallow coroutine cancellation.
-                throw e
-            } catch (e: IllegalStateException) {
-                diagnosticLogger.e("Firebase not configured properly", e)
-            } catch (e: Exception) {
-                diagnosticLogger.w("Failed to get or set Firebase device token", e)
-            }
+            // Install the FCM device token in a SEPARATE coroutine: the fetch can
+            // legitimately retry for ~150s (GMS check-in on fresh CI emulators),
+            // and those retries must not delay the rest of initialization — OATH
+            // client, managers and the authenticator view-model complete while
+            // the token work continues independently.
+            launchDeviceTokenInstallation()
 
             // Initialize OATH client
             oathClient = OathClient {
@@ -163,6 +143,35 @@ class PingSampleApplication : Application() {
         } catch (e: Exception) {
             diagnosticLogger.e("Failed to initialize SDK clients", e)
             throw e
+        }
+    }
+
+    /**
+     * Fetches the Firebase device token (with retry — GMS on a freshly created
+     * emulator can fail the first fetch with AUTHENTICATION_FAILED while it is
+     * still completing device check-in, and FirebaseMessaging does not retry on
+     * its own) and installs it on the Push client, independently of the rest of
+     * SDK initialization. All failures are recoverable: a Firebase outage logs
+     * and continues — it must never crash the app at startup.
+     */
+    private fun launchDeviceTokenInstallation() {
+        CoroutineScope(Dispatchers.Default).launch {
+            try {
+                val deviceToken = retryWithBackoff("Firebase token") {
+                    FirebaseMessaging.getInstance().token.await()
+                }
+                pushClient.setDeviceToken(deviceToken)
+                diagnosticLogger.i("PingSampleApplication: Firebase device token set")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Rethrow BEFORE the IllegalStateException handler: on the JVM
+                // CancellationException extends IllegalStateException, so the
+                // handler below would otherwise swallow coroutine cancellation.
+                throw e
+            } catch (e: IllegalStateException) {
+                diagnosticLogger.e("Firebase not configured properly", e)
+            } catch (e: Exception) {
+                diagnosticLogger.w("Failed to get or set Firebase device token", e)
+            }
         }
     }
 

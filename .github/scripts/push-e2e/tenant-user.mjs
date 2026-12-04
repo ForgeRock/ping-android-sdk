@@ -163,11 +163,44 @@ async function createUser(token) {
     description: 'Disposable push e2e test user - deleted automatically at the end of the run',
   });
 
-  let res = await idm(token, '?_action=create', { method: 'POST', body });
-  if (res.status >= 500) {
-    log(`create returned HTTP ${res.status}; retrying once`);
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  // POST /create can fail AMBIGUOUSLY: a lost response (timeout, gateway 5xx
+  // after the save) leaves the user committed server-side with no _id returned.
+  // Before retrying (which would create a duplicate) or failing (which leaks
+  // the committed user), query by the attempt-unique userName and adopt the
+  // committed record if it exists.
+  async function findCommittedUser(queryToken) {
+    const q = new URLSearchParams({ _queryFilter: `userName eq "${userName}"`, _fields: 'userName,_id' });
+    const res = await idm(queryToken, `?${q}`);
+    if (res.status === 200) {
+      const hit = (res.json?.result ?? []).find((u) => u.userName === userName);
+      if (hit?._id) {
+        log(`create response was lost but the user WAS committed; adopting ${userName} (${hit._id})`);
+        return hit._id;
+      }
+    }
+    return null;
+  }
+
+  let res;
+  try {
     res = await idm(token, '?_action=create', { method: 'POST', body });
+    if (res.status >= 500) {
+      log(`create returned HTTP ${res.status}; reconciling, then retrying once`);
+      const committedId = await findCommittedUser(token);
+      if (committedId) {
+        return { userName, password, userId: committedId };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      res = await idm(token, '?_action=create', { method: 'POST', body });
+    }
+  } catch (error) {
+    // Transport-level failure (timeout/abort): the save MAY have committed.
+    log(`create request failed at transport level (${error.message}); reconciling`);
+    const committedId = await findCommittedUser(token);
+    if (committedId) {
+      return { userName, password, userId: committedId };
+    }
+    throw new Error(`create failed: ${error.message} (no committed user found)`);
   }
   if ((res.status !== 201 && res.status !== 200) || !res.json?._id) {
     throw new Error(`create failed: HTTP ${res.status} (${describe(res)})`);
@@ -223,18 +256,18 @@ async function main() {
   if (!['create', 'delete', 'sweep'].includes(command)) {
     fail('usage: tenant-user.mjs create|delete|sweep');
   }
-  if (!HOST) {
-    fail('AIC_HOST (or PUSH_E2E_HOST) is not set');
-  }
-  if (!process.env.SVCACCT_ID || !process.env.SVCACCT_JWK) {
-    fail('SVCACCT_ID and SVCACCT_JWK are required');
-  }
 
+  // Teardown FIRST, before strict validation: `delete` must never fail the job —
+  // not even for missing configuration. With no user ID there is nothing to do;
+  // with an ID but no credentials we warn and let the next run's sweep handle it.
   if (command === 'delete') {
-    // Teardown must never fail the job: a leaked user is swept by the next run.
     const userId = process.env.PUSH_E2E_RUN_USER_ID;
     if (!userId) {
       log('no PUSH_E2E_RUN_USER_ID: nothing to delete');
+      return;
+    }
+    if (!HOST || !process.env.SVCACCT_ID || !process.env.SVCACCT_JWK) {
+      console.error(`::warning::cannot delete test user ${userId}: missing AIC_HOST or service-account credentials; the next run's sweep will remove it`);
       return;
     }
     try {
@@ -245,14 +278,47 @@ async function main() {
     return;
   }
 
+  // create/sweep: strict validation is correct here.
+  if (!HOST) {
+    fail('AIC_HOST (or PUSH_E2E_HOST) is not set');
+  }
+  if (!process.env.SVCACCT_ID || !process.env.SVCACCT_JWK) {
+    fail('SVCACCT_ID and SVCACCT_JWK are required');
+  }
+
   try {
     const token = await mintToken();
-    const removed = await sweep(token);
     if (command === 'sweep') {
+      const removed = await sweep(token);
       log(`sweep done: ${removed} stale user(s) removed`);
       return;
     }
-    publish(await createUser(token));
+    // Pre-create sweep is BEST-EFFORT on the create path: a transient failure
+    // (one stalled DELETE) must not abort provisioning — the sweep's purpose
+    // here is housekeeping, and stale users are ≥6h old. It stays strict when
+    // an operator runs `sweep` directly.
+    let removed = 0;
+    try {
+      removed = await sweep(token);
+    } catch (error) {
+      console.error(`::warning::pre-create sweep failed (continuing with user creation): ${error.message}`);
+    }
+    log(`pre-create sweep: ${removed} stale user(s) removed`);
+    // publish() failure = the workflow never learns the user_id and the always()
+    // teardown skips — the fresh user would leak until the next sweep. Delete it
+    // here instead, then surface the original publication error.
+    const user = await createUser(token);
+    try {
+      publish(user);
+    } catch (publishError) {
+      console.error(`::warning::publish failed; deleting the just-created user ${user.userId}`);
+      try {
+        await deleteUser(token, user.userId);
+      } catch (deleteError) {
+        console.error(`::warning::cleanup delete also failed (${deleteError.message}); the next run's sweep will remove ${user.userName}`);
+      }
+      throw publishError;
+    }
   } catch (error) {
     fail(error.message);
   }
