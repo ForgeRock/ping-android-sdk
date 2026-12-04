@@ -424,10 +424,11 @@ async function waitForFcmToken(timeoutMs = 120_000, sinceDeviceTime = null) {
   return 'token NOT observed (continuing)';
 }
 
-// Device-clock snapshot (logcat -T format: "MM-DD HH:MM:SS.mmm") captured
-// BEFORE the flows launch the app; used by waitForFcmToken to ignore evidence
-// from earlier launches. Returns null if the device clock can't be read (the
-// gate then falls back to the whole-buffer scan).
+// Device-clock snapshot (logcat -T format: "MM-DD HH:MM:SS.mmm") marking the
+// start of THIS app launch — captured right after `pm clear`, BEFORE the app
+// relaunches; the FCM gate only accepts logcat lines stamped after it, so
+// stale evidence from earlier launches is ignored. Returns null if the device
+// clock can't be read (the gate then falls back to the whole-buffer scan).
 async function currentDeviceTime() {
   try {
     const out = await shell('date "+%m-%d %H:%M:%S.000"');
@@ -788,7 +789,18 @@ async function main() {
 
   // ---------- Cleanup: fresh state on device and server ----------
   await runStep('cleanup: delete server-side push devices', deleteServerDevices);
-  await runStep('cleanup: reset app data (pm clear + re-grant)', resetAppData);
+  await runStep('cleanup: reset app data (pm clear + re-grant)', async () => {
+    await resetAppData();
+    // Snapshot the DEVICE clock at the pm-clear boundary — the start of THIS
+    // app launch. The FCM gate only accepts logcat lines stamped after it.
+    // It must be taken HERE, not inside the gate: the token is typically set
+    // seconds after launch (during the launch+navigate step), so a snapshot
+    // taken when the gate starts would filter the evidence out (run
+    // 47425060819: token set at +16s, gate started at +42s, never saw it,
+    // hard-failed after 165s). pm clear kills the old process, so nothing can
+    // log a token between this snapshot and the relaunch.
+    globalThis.__deviceTimeAtLaunch = await currentDeviceTime();
+  });
 
   // ---------- Push registration ----------
   // ORDER MATTERS: the AM transaction's authId expires after ~120 s (measured),
@@ -813,8 +825,7 @@ async function main() {
   // margin; a token still absent at the deadline is a genuine failure, so this
   // gate now fails the step instead of warn-and-continuing past it.
   await runStep('app: wait for FCM device token', async () => {
-    const sinceDeviceTime = await currentDeviceTime();
-    const status = await waitForFcmToken(165_000, sinceDeviceTime);
+    const status = await waitForFcmToken(165_000, globalThis.__deviceTimeAtLaunch);
     if (status !== 'token set') {
       throw new Error(`FCM device token not set within the app's 150s retry window — registration would fail with DeviceTokenMissingException (${status})`);
     }
