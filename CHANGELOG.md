@@ -1,3 +1,8 @@
+## [Unreleased]
+
+#### Changed
+- Changed the Journey JSON configuration to make the `oidc` block optional, aligning Android with iOS. **Upgrade note:** a JSON config without `oidc` now creates a Journey without the OIDC module (token management and OIDC sign-off unavailable) where it previously failed construction [SDKS-5588]
+
 ## [2.3.0]
 
 #### Added

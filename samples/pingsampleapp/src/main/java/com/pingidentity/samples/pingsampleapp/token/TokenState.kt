@@ -22,6 +22,8 @@ data class TokenState(
     var selectedTab: TokenType = TokenType.JOURNEY,
     var journeyToken: Token? = null,
     var journeyError: OidcError? = null,
+    // Journey SSO session exists but the applied config has no `oidc` block.
+    var journeyNoOidc: Boolean = false,
     var daVinciToken: Token? = null,
     var daVinciError: OidcError? = null,
     var oidcToken: Token? = null,
