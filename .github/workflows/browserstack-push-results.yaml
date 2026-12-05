@@ -152,8 +152,12 @@ jobs:
       # contain raw newlines and quotes, e.g. sign-off/co-author trailers).
       - name: Prepare Slack commit summary
         if: always()
+        env:
+          # Interpolated via env, NOT directly into run: — the commit message
+          # is attacker-influenced (any pusher/PR author writes one), and direct
+          # ${{ }} interpolation into a shell command is template injection.
+          COMMIT_MSG: ${{ github.event.head_commit.message || 'N/A' }}
         run: |
-          COMMIT_MSG="${{ github.event.head_commit.message || 'N/A' }}"
           COMMIT_SUMMARY=$(printf '%s' "$COMMIT_MSG" | head -n1 | sed 's/\\/\\\\/g; s/"/\\"/g')
           echo "COMMIT_SUMMARY=$COMMIT_SUMMARY" >> $GITHUB_ENV
 
