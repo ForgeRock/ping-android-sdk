@@ -9,7 +9,10 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, edited]
+    # NOTE: 'edited' deliberately omitted — a PR author can edit title/body at
+    # will, and each edit re-ran the full CI (free on public repos, but an
+    # unbounded runner-queue drain). synchronize covers new commits.
+    types: [opened, reopened, synchronize]
 
   push:
     branches:
@@ -20,13 +23,28 @@ on:
   issue_comment:
     types: [created]
 
+# One CI run per ref: a new push/edit cancels the superseded run instead of
+# queueing behind it (with 3-parallel-limit BrowserStack and 45-min emulator
+# jobs, queue accumulation is the real cost).
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+  # checks: write stays at workflow level ON PURPOSE: the reusable workflows
+  # called below (build-and-test, integration-tests, mend-*) declare their own
+  # checks: write, but a called workflow's permissions are INTERSECTED with
+  # the caller's grant — removing it here would silently break test reporting
+  # and the Mend check runs. Only issues/pull-requests are job-scoped (see
+  # resolve-context and notify).
   checks: write
-  issues: write
-  pull-requests: write
-  pages: write
-  id-token: write
+  # NOTE: pages/id-token are NOT granted here — only the docs path needs them,
+  # and docs.yaml (a reusable workflow) declares its own permissions block.
+  # A reusable workflow cannot exceed the CALLER's permissions, so granting
+  # them here would leak OIDC minting + Pages deploy into every PR build.
+  # issues/pull-requests are likewise NOT workflow-level: only resolve-context
+  # and notify touch PR comments/reactions, and they grant it at job level.
 
 jobs:
   # Resolves head SHA and repo for all event types.
@@ -35,6 +53,12 @@ jobs:
   resolve-context:
     name: Resolve PR context
     runs-on: ubuntu-latest
+    # Job-level grant: this is the only job that reacts to comments and reads
+    # PR metadata; every other job inherits the reduced workflow-level block.
+    permissions:
+      contents: read
+      issues: write        # 👀 reaction on the command comment
+      pull-requests: read  # pulls.get for the head SHA/repo
     if: |
       github.event_name == 'push' ||
       github.event_name == 'pull_request' ||
@@ -56,7 +80,7 @@ jobs:
     steps:
       - name: React to /run-ci comment with 👀
         if: github.event_name == 'issue_comment'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const body = context.payload.comment.body.trim();
@@ -73,7 +97,7 @@ jobs:
 
       - name: Resolve head SHA and repo
         id: ctx
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             if (context.eventName === 'push') {
@@ -106,7 +130,7 @@ jobs:
       - name: Parse /run-push-e2e parameters
         id: push_e2e_params
         if: github.event_name == 'issue_comment'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const KNOWN_TENANTS = {
@@ -165,7 +189,15 @@ jobs:
   integration-tests:
     name: Integration tests
     # Skipped for /run-push-e2e comments: that command runs only the push e2e suite.
-    if: ${{ vars.ENABLE_INTEGRATION_TESTS == 'true' && needs.resolve-context.outputs.push_e2e_comment != 'true' }}
+    # SECURITY: skipped for fork PRs — the job writes E2E_CONFIG /
+    # DAVINCI_E2E_CONFIG (live test-environment credentials) into the checked-out
+    # source tree (src/main/assets), where the PR's own test code reads them; on
+    # a fork that is attacker-controlled code one log line away from exfil.
+    # Same posture as browserstack/mend/push-e2e: forks get build-and-test
+    # signal only. (Gating the secrets alone is not enough — the instrumented
+    # tests have no skip-on-missing-config path, so an empty config would just
+    # fail every fork run.)
+    if: ${{ vars.ENABLE_INTEGRATION_TESTS == 'true' && needs.resolve-context.outputs.push_e2e_comment != 'true' && needs.resolve-context.outputs.head_repo == github.repository }}
     needs:
       - resolve-context
       - copyright-check
@@ -174,8 +206,14 @@ jobs:
       head_sha: ${{ needs.resolve-context.outputs.head_sha }}
       head_repo: ${{ needs.resolve-context.outputs.head_repo }}
     secrets:
-      E2E_CONFIG: ${{ secrets.E2E_CONFIG }}
-      DAVINCI_E2E_CONFIG: ${{ secrets.DAVINCI_E2E_CONFIG }}
+      # SECURITY: the E2E configs are live test-environment credentials. They
+      # must never reach a FORK checkout — the fork's own test code is what
+      # consumes these files (written into src/main/assets), so one log line
+      # in fork test code would exfiltrate them. Fork PRs run the instrumented
+      # tests without them (the workflow treats empty config as "tests that
+      # need a config are skipped").
+      E2E_CONFIG: ${{ needs.resolve-context.outputs.head_repo == github.repository && secrets.E2E_CONFIG || '' }}
+      DAVINCI_E2E_CONFIG: ${{ needs.resolve-context.outputs.head_repo == github.repository && secrets.DAVINCI_E2E_CONFIG || '' }}
       SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -216,10 +254,15 @@ jobs:
       SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
 
   # Build and sign BrowserStack test artifacts
-  # Skip for dependabot and fork PRs (signing secrets unavailable for forks)
+  # Skip for dependabot and fork PRs (signing secrets unavailable for forks).
+  # SECURITY: head_repo == github.repository is the fork gate and must cover
+  # EVERY event path — for issue_comment the old
+  # (event != pull_request || same-repo) form was vacuously true, so a
+  # maintainer's /run-ci on a FORK PR checked out fork code and signed ITS
+  # APKs with our keystore. resolve-context resolves head_repo for all events.
   browserstack-prepare-artifacts:
     name: Prepare device farm artifacts
-    if: github.actor != 'dependabot[bot]' && needs.resolve-context.outputs.push_e2e_comment != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.actor != 'dependabot[bot]' && needs.resolve-context.outputs.push_e2e_comment != 'true' && needs.resolve-context.outputs.head_repo == github.repository
     needs:
       - build-and-test
       - resolve-context
@@ -328,10 +371,14 @@ jobs:
     with:
       browserstack-push-build-id: ${{ needs.browserstack-push-run.outputs.browserstack-push-build-id }}
 
-  # Run Mend SCA Scan — skip for fork PRs (Mend credentials unavailable)
+  # Run Mend SCA Scan — skip for fork PRs (Mend credentials unavailable).
+  # SECURITY: head_repo == github.repository covers every event path — the old
+  # (event != pull_request || same-repo) form was vacuously true for
+  # issue_comment, letting /run-ci on a fork PR submit ITS code/dependencies
+  # to our Mend account with MEND_* secrets in scope.
   mend-sca-scan:
     name: Mend SCA Scan
-    if: (needs.resolve-context.outputs.push_e2e_comment != 'true' && github.event_name != 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.resolve-context.outputs.push_e2e_comment != 'true' && needs.resolve-context.outputs.head_repo == github.repository
     needs:
       - resolve-context
       - copyright-check
@@ -344,10 +391,10 @@ jobs:
       MEND_USER_KEY: ${{ secrets.MEND_USER_KEY }}
       SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
 
-  # Run Mend SAST Scan — skip for fork PRs (Mend credentials unavailable)
+  # Run Mend SAST Scan — skip for fork PRs (see mend-sca-scan for the rationale)
   mend-sast-scan:
     name: Mend SAST Scan
-    if: (needs.resolve-context.outputs.push_e2e_comment != 'true' && github.event_name != 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.resolve-context.outputs.push_e2e_comment != 'true' && needs.resolve-context.outputs.head_repo == github.repository
     needs:
       - resolve-context
       - copyright-check
@@ -365,6 +412,13 @@ jobs:
     name: Docs
     if: github.event_name == 'push'
     needs: copyright-check
+    # Job-level grant: pages/id-token are only needed by this docs path, so
+    # they live HERE instead of the workflow-level permissions block (every
+    # other job then runs without them).
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     uses: ./.github/workflows/docs.yaml
 
   # Calculate package sizes — not applicable for issue_comment (no PR merge ref available)
@@ -378,6 +432,11 @@ jobs:
   notify:
     name: Notify comment-command result
     if: always() && github.event_name == 'issue_comment' && needs.resolve-context.result != 'skipped'
+    # Job-level grant: posts the result comment + reaction; nothing else here
+    # needs PR/issue writes (the workflow-level block no longer carries them).
+    permissions:
+      contents: read
+      issues: write        # result comment on the PR + reaction on the command
     needs:
       - resolve-context
       - copyright-check
@@ -391,7 +450,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Post result comment and update reaction
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const isPushE2E = '${{ needs.resolve-context.outputs.push_e2e_comment }}' === 'true';

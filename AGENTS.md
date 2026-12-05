@@ -66,7 +66,7 @@ The project uses GitHub Actions with the following workflows under `.github/work
 | `integration-tests.yaml` | Instrumented tests on emulators |
 | `browserstack-*-run.yaml` | Device farm testing on real Android devices (BrowserStack) — DaVinci, Journey, OATH, Push |
 | `browserstack-*-results.yaml` | BrowserStack result collection workflows |
-| `generate-docs.yaml` / `docs.yaml` | Dokka API reference generation and publishing |
+| `docs.yaml` | Dokka API reference generation and publishing (GitHub Pages) |
 | `mend-sca-scan.yaml` | Dependency security scanning (Mend SCA) |
 | `mend-sast-scan.yaml` | Static application security testing (Mend SAST) |
 | `package-sizes.yml` | Track AAR size regressions |

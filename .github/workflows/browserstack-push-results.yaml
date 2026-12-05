@@ -25,6 +25,9 @@ on:
         description: Slack Notifier Incoming Webhook
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   browserstack-push-results:
     runs-on: ubuntu-latest
@@ -68,7 +71,7 @@ jobs:
           done
 
       - name: Upload raw BrowserStack build JSON
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browserstack-push-build-result
           path: browserstack-push-build-result.json
@@ -76,8 +79,15 @@ jobs:
 
       - name: Parse build outcome json
         id: parse_build
+        env:
+          # Env-indirected: this value is the raw BrowserStack API response
+          # (remote data). Never interpolate it via template expressions into the script — a
+          # single quote anywhere in the JSON would break out of the
+          # single-quoted shell string (template expansion happens BEFORE
+          # bash parses).
+          BUILD_RESULT: ${{ env.BROWSERSTACK_PUSH_BUILD_RESULT }}
         run: |
-          RESULT='${{ env.BROWSERSTACK_PUSH_BUILD_RESULT }}'
+          RESULT="$BUILD_RESULT"
           echo "$RESULT" | jq '.'
 
           BUILD_ID=$(echo "$RESULT" | jq -r '.id')
@@ -119,7 +129,7 @@ jobs:
           echo "| Device | OS  | Status | Passed | Failed | Skipped | Duration (s) | Session Link |" >> $GITHUB_STEP_SUMMARY
           echo "|--------|-----|--------|--------|--------|---------|--------------|--------------|" >> $GITHUB_STEP_SUMMARY
 
-          echo '${{ env.BROWSERSTACK_PUSH_BUILD_RESULT }}' | jq -c '.devices[]' | while read device; do
+          echo "$BUILD_RESULT" | jq -c '.devices[]' | while read device; do
             DEVICE_NAME=$(echo "$device" | jq -r '.device')
             DEVICE_OS=$(echo "$device" | jq -r '.os_version')
             echo "$device" | jq -c '.sessions[]' | while read session; do
@@ -149,14 +159,22 @@ jobs:
       # contain raw newlines and quotes, e.g. sign-off/co-author trailers).
       - name: Prepare Slack commit summary
         if: always()
+        env:
+          # Interpolated via env, NOT directly into run: — the commit message
+          # is attacker-influenced (any pusher/PR author writes one), and direct
+          # template expression interpolation into a shell command is template injection.
+          COMMIT_MSG: ${{ github.event.head_commit.message || 'N/A' }}
         run: |
-          COMMIT_MSG="${{ github.event.head_commit.message || 'N/A' }}"
           COMMIT_SUMMARY=$(printf '%s' "$COMMIT_MSG" | head -n1 | sed 's/\\/\\\\/g; s/"/\\"/g')
           echo "COMMIT_SUMMARY=$COMMIT_SUMMARY" >> $GITHUB_ENV
 
       # Send slack notification with result status
       - name: Send slack notification
-        uses: 8398a7/action-slack@v3
+        # NOTE: this action is ARCHIVED upstream (2025-09-13, unmaintained) and its
+        # custom_payload path eval()s its input as JS — see SDKS-5650 notes. Do NOT
+        # add new template expressions to custom_payload; migrate to
+        # slackapi/slack-github-action when touching this step.
+        uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0
         with:
           status: custom
           fields: all

@@ -23,6 +23,9 @@ on:
         description: Slack Notifier Incoming Webhook
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   browserstack-oath-run:
     runs-on: ubuntu-latest
@@ -32,12 +35,12 @@ jobs:
     steps:
       # Get the test artifacts prepared in previous step
       - name: Get the app-debug-signed.apk artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app-debug-signed.apk
 
       - name: Get the oath-debug-androidTest-signed.apk artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: oath-debug-androidTest-signed.apk
 
@@ -65,17 +68,29 @@ jobs:
           echo "TEST_SUITE_URL=$(echo $TEST_UPLOAD_RESPONSE | jq -r '.test_suite_url')" >> $GITHUB_ENV
 
       - name: Prepare BrowserStack run configuration
+        env:
+          # Env-indirected: BS_* are admin-set repo vars and APP_URL/TEST_SUITE_URL
+          # come from upload responses — none may be template-interpolated into the
+          # heredoc/shell (unquoted expansion inside a JSON heredoc is still
+          # template-injection if the value ever contains quotes or backticks).
+          BS_DEVICES: ${{ vars.BS_DEVICES }}
+          BS_SINGLE_RUNNER_INVOCATION: ${{ vars.BS_SINGLE_RUNNER_INVOCATION }}
+          BS_DEVICE_LOGS: ${{ vars.BS_DEVICE_LOGS }}
+          BS_NETWORK_LOGS: ${{ vars.BS_NETWORK_LOGS }}
+          BS_VIDEO: ${{ vars.BS_VIDEO }}
+          APP_URL: ${{ env.APP_URL }}
+          TEST_SUITE_URL: ${{ env.TEST_SUITE_URL }}
         run: |
-          DEVICES_JSON=$(echo '${{ vars.BS_DEVICES }}' | jq -R 'split(",")')
+          DEVICES_JSON=$(echo "$BS_DEVICES" | jq -R 'split(",")')
           cat <<EOF > browserstack-run-config.json
           {
-            "app": "${{ env.APP_URL }}",
-            "testSuite": "${{ env.TEST_SUITE_URL }}",
-            "singleRunnerInvocation": ${{ vars.BS_SINGLE_RUNNER_INVOCATION }},
+            "app": "$APP_URL",
+            "testSuite": "$TEST_SUITE_URL",
+            "singleRunnerInvocation": $BS_SINGLE_RUNNER_INVOCATION,
             "devices": $DEVICES_JSON,
-            "deviceLogs": ${{ vars.BS_DEVICE_LOGS }},
-            "networkLogs": ${{ vars.BS_NETWORK_LOGS }},
-            "video": ${{ vars.BS_VIDEO }},
+            "deviceLogs": $BS_DEVICE_LOGS,
+            "networkLogs": $BS_NETWORK_LOGS,
+            "video": $BS_VIDEO,
             "shards": {
               "numberOfShards": 2, 
               "deviceSelection": "all"
@@ -104,7 +119,11 @@ jobs:
           echo "browserstack_oath_build_id=$BUILD_ID" >> $GITHUB_OUTPUT
       # Send slack notification ONLY if any of the steps above fail
       - name: Send slack notification
-        uses: 8398a7/action-slack@v3
+        # NOTE: this action is ARCHIVED upstream (2025-09-13, unmaintained) and its
+        # custom_payload path eval()s its input as JS — see SDKS-5650 notes. Do NOT
+        # add new template expressions to custom_payload; migrate to
+        # slackapi/slack-github-action when touching this step.
+        uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0
         with:
           status: custom
           fields: all
