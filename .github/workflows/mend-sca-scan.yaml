@@ -66,7 +66,7 @@ jobs:
           MEND_URL: ${{ vars.MEND_SERVER_URL }}
           MEND_SCA_EXCLUDE_DEP_CLASS: ${{ vars.MEND_SCA_EXCLUDE_DEP_CLASS }}
           # Repo vars are admin-set, but interpolated via env anyway — never
-          # put ${{ }} values in a shell command position.
+          # put template-expression values in a shell command position.
           MEND_PRODUCT: ${{ vars.MEND_PRODUCT_NAME }}
           MEND_PROJECT: ${{ vars.MEND_PROJECT_NAME }}
         shell: bash
@@ -202,7 +202,7 @@ jobs:
       - name: Send slack notification
         # NOTE: this action is ARCHIVED upstream (2025-09-13, unmaintained) and its
         # custom_payload path eval()s its input as JS — see SDKS-5650 notes. Do NOT
-        # add new ${{ }} interpolations to custom_payload; migrate to
+        # add new template expressions to custom_payload; migrate to
         # slackapi/slack-github-action when touching this step.
         uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0
         if: always()

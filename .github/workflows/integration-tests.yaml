@@ -61,7 +61,7 @@ jobs:
 
       - name: Setup config file for e2e tests
         env:
-          # Env-indirected, not ${{ }} in command position: a secret containing
+          # Env-indirected, not template expression in command position: a secret containing
           # quotes or $(...) would otherwise execute in the shell. These files
           # are consumed by the PR's own test code, so a fork must never be
           # able to influence this write path either way.

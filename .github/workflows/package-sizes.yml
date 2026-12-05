@@ -52,7 +52,7 @@ jobs:
           ARTIFACT_NAME="package-size-report-${KIND}-${SLUG}"
 
           # REF (fork branch names are attacker-chosen) is exported as an ENV
-          # VAR for later steps, never interpolated via ${{ }} into a run:
+          # VAR for later steps, never template-interpolated into a run:
           # command — direct interpolation of step outputs into shell is the
           # classic script-injection pattern (a branch name may contain $,
           # backticks, quotes, etc.).
@@ -97,7 +97,7 @@ jobs:
         shell: bash
         env:
           # Env-indirected: REF comes from the fork branch name (attacker-
-          # controlled) — never interpolate it via ${{ }} into run:.
+          # controlled) — never interpolate it via template expression into run:.
           META_REF: ${{ steps.meta.outputs.ref }}
           META_KIND: ${{ steps.meta.outputs.kind }}
           META_ARTIFACT: ${{ steps.meta.outputs.artifact_name }}
