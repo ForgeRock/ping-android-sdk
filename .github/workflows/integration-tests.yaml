@@ -60,9 +60,16 @@ jobs:
           persist-credentials: false
 
       - name: Setup config file for e2e tests
+        env:
+          # Env-indirected, not ${{ }} in command position: a secret containing
+          # quotes or $(...) would otherwise execute in the shell. These files
+          # are consumed by the PR's own test code, so a fork must never be
+          # able to influence this write path either way.
+          E2E_CONFIG: ${{ secrets.E2E_CONFIG }}
+          DAVINCI_E2E_CONFIG: ${{ secrets.DAVINCI_E2E_CONFIG }}
         run: |
-          echo "${{ secrets.E2E_CONFIG }}" > journey/src/main/assets/test_config.properties
-          echo "${{ secrets.DAVINCI_E2E_CONFIG }}" > davinci/src/main/assets/davinci_test_config.properties
+          printf '%s' "$E2E_CONFIG" > journey/src/main/assets/test_config.properties
+          printf '%s' "$DAVINCI_E2E_CONFIG" > davinci/src/main/assets/davinci_test_config.properties
 
       - name: Setup JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

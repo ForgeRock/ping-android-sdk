@@ -55,9 +55,16 @@ jobs:
 
       # Set up the variables for the tests from the secrets
       - name: Setup config file for e2e tests
+        env:
+          # Env-indirected, not ${{ }} in command position: a secret containing
+          # quotes or $(...) would otherwise execute in the shell. These files
+          # are consumed by the PR's own test code, so a fork must never be
+          # able to influence this write path either way.
+          E2E_CONFIG: ${{ secrets.E2E_CONFIG }}
+          DAVINCI_E2E_CONFIG: ${{ secrets.DAVINCI_E2E_CONFIG }}
         run: |
-          echo "${{ secrets.E2E_CONFIG }}" > journey/src/main/assets/test_config.properties
-          echo "${{ secrets.DAVINCI_E2E_CONFIG }}" > davinci/src/main/assets/davinci_test_config.properties
+          printf '%s' "$E2E_CONFIG" > journey/src/main/assets/test_config.properties
+          printf '%s' "$DAVINCI_E2E_CONFIG" > davinci/src/main/assets/davinci_test_config.properties
 
       # Setup JDK and cache and restore dependencies.
       - name: Set up JDK 17
@@ -170,6 +177,10 @@ jobs:
 
       # Send slack notification ONLY if any of the steps above fail
       - name: Send slack notification
+        # NOTE: this action is ARCHIVED upstream (2025-09-13, unmaintained) and its
+        # custom_payload path eval()s its input as JS — see SDKS-5650 notes. Do NOT
+        # add new ${{ }} interpolations to custom_payload; migrate to
+        # slackapi/slack-github-action when touching this step.
         uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0
         with:
           status: custom

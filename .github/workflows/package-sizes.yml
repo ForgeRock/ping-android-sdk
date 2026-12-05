@@ -51,11 +51,18 @@ jobs:
           REPORT_FILE="package-size-report-${KIND}-${SLUG}.md"
           ARTIFACT_NAME="package-size-report-${KIND}-${SLUG}"
 
-          echo "ref=${REF}" >> "$GITHUB_OUTPUT"
-          echo "kind=${KIND}" >> "$GITHUB_OUTPUT"
-          echo "slug=${SLUG}" >> "$GITHUB_OUTPUT"
-          echo "report_file=${REPORT_FILE}" >> "$GITHUB_OUTPUT"
-          echo "artifact_name=${ARTIFACT_NAME}" >> "$GITHUB_OUTPUT"
+          # REF (fork branch names are attacker-chosen) is exported as an ENV
+          # VAR for later steps, never interpolated via ${{ }} into a run:
+          # command — direct interpolation of step outputs into shell is the
+          # classic script-injection pattern (a branch name may contain $,
+          # backticks, quotes, etc.).
+          {
+            echo "ref=${REF}"
+            echo "kind=${KIND}"
+            echo "slug=${SLUG}"
+            echo "report_file=${REPORT_FILE}"
+            echo "artifact_name=${ARTIFACT_NAME}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Generate Markdown report
         shell: bash
@@ -88,10 +95,17 @@ jobs:
 
       - name: Publish report in job summary
         shell: bash
+        env:
+          # Env-indirected: REF comes from the fork branch name (attacker-
+          # controlled) — never interpolate it via ${{ }} into run:.
+          META_REF: ${{ steps.meta.outputs.ref }}
+          META_KIND: ${{ steps.meta.outputs.kind }}
+          META_ARTIFACT: ${{ steps.meta.outputs.artifact_name }}
+          META_REPORT_FILE: ${{ steps.meta.outputs.report_file }}
         run: |
           set -euo pipefail
 
-          REPORT_FILE="${{ steps.meta.outputs.report_file }}"
+          REPORT_FILE="${META_REPORT_FILE}"
 
           test -f "$REPORT_FILE"
           test -s "$REPORT_FILE"
@@ -99,10 +113,10 @@ jobs:
           {
             echo "# Package size report"
             echo
-            echo "- Ref: \`${{ steps.meta.outputs.ref }}\`"
-            echo "- Ref type: \`${{ steps.meta.outputs.kind }}\`"
-            echo "- Artifact: \`${{ steps.meta.outputs.artifact_name }}\`"
-            echo "- File: \`${{ steps.meta.outputs.report_file }}\`"
+            echo "- Ref: \`${META_REF}\`"
+            echo "- Ref type: \`${META_KIND}\`"
+            echo "- Artifact: \`${META_ARTIFACT}\`"
+            echo "- File: \`${META_REPORT_FILE}\`"
             echo
             cat "$REPORT_FILE"
           } >> "$GITHUB_STEP_SUMMARY"
