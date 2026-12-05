@@ -245,14 +245,14 @@ jobs:
           fi
           echo "credentials: tenant '${TENANT_KEY:-sdks}' (host ${PUSH_HOST_EXPECTED})"
       - name: Clone the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.head_sha || github.event.pull_request.head.sha }}
           repository: ${{ inputs.head_repo || github.event.pull_request.head.repo.full_name }}
           persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -265,7 +265,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (major bump from v4)
         with:
           node-version: '20'
 
@@ -331,7 +331,7 @@ jobs:
       # `env` (secrets included), not inline interpolation.
       - name: Run push e2e flows on emulator
         timeout-minutes: 35
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
           SAMPLE_APP_APK: ${{ runner.temp }}/sample-app.apk
           # The fixed-user fallback is the only mode that needs these in this step;
@@ -373,7 +373,7 @@ jobs:
       # uploaded ALWAYS, success or failure, so every CI run keeps a record.
       - name: Upload run log
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: push-e2e-run-log
           # The flow runner also drops a screenshot + logcat excerpt next to the
@@ -410,13 +410,13 @@ jobs:
 
       - name: Upload diagnostics
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: push-e2e-diagnostics
           path: diagnostics/
 
       - name: Send slack notification
-        uses: 8398a7/action-slack@v3
+        uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0
         with:
           status: custom
           fields: all

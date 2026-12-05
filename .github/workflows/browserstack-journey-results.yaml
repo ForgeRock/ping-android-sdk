@@ -25,6 +25,9 @@ on:
         description: Slack Notifier Incoming Webhook
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   browserstack-journey-results:
     runs-on: ubuntu-latest
@@ -68,7 +71,7 @@ jobs:
           done
 
       - name: Upload raw BrowserStack build JSON
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browserstack-journey-build-result
           path: browserstack-journey-build-result.json
@@ -156,7 +159,7 @@ jobs:
 
       # Send slack notification with result status
       - name: Send slack notification
-        uses: 8398a7/action-slack@v3
+        uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0
         with:
           status: custom
           fields: all
