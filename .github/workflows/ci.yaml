@@ -22,13 +22,19 @@ on:
 
 permissions:
   contents: read
+  # checks: write stays at workflow level ON PURPOSE: the reusable workflows
+  # called below (build-and-test, integration-tests, mend-*) declare their own
+  # checks: write, but a called workflow's permissions are INTERSECTED with
+  # the caller's grant — removing it here would silently break test reporting
+  # and the Mend check runs. Only issues/pull-requests are job-scoped (see
+  # resolve-context and notify).
   checks: write
-  issues: write
-  pull-requests: write
   # NOTE: pages/id-token are NOT granted here — only the docs path needs them,
   # and docs.yaml (a reusable workflow) declares its own permissions block.
   # A reusable workflow cannot exceed the CALLER's permissions, so granting
   # them here would leak OIDC minting + Pages deploy into every PR build.
+  # issues/pull-requests are likewise NOT workflow-level: only resolve-context
+  # and notify touch PR comments/reactions, and they grant it at job level.
 
 jobs:
   # Resolves head SHA and repo for all event types.
@@ -37,6 +43,12 @@ jobs:
   resolve-context:
     name: Resolve PR context
     runs-on: ubuntu-latest
+    # Job-level grant: this is the only job that reacts to comments and reads
+    # PR metadata; every other job inherits the reduced workflow-level block.
+    permissions:
+      contents: read
+      issues: write        # 👀 reaction on the command comment
+      pull-requests: read  # pulls.get for the head SHA/repo
     if: |
       github.event_name == 'push' ||
       github.event_name == 'pull_request' ||
@@ -387,6 +399,11 @@ jobs:
   notify:
     name: Notify comment-command result
     if: always() && github.event_name == 'issue_comment' && needs.resolve-context.result != 'skipped'
+    # Job-level grant: posts the result comment + reaction; nothing else here
+    # needs PR/issue writes (the workflow-level block no longer carries them).
+    permissions:
+      contents: read
+      issues: write        # result comment on the PR + reaction on the command
     needs:
       - resolve-context
       - copyright-check
