@@ -74,3 +74,16 @@ updates:
       - "spetrov"
     reviewers:
       - "witrisna"
+
+  # GitHub Actions: all workflows pin actions by full commit SHA (with a
+  # version comment); dependabot keeps those pins current via its
+  # "pin dependencies" style updates — review, then re-point the SHA.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "develop"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "CI"
+    assignees:
+      - "spetrov"

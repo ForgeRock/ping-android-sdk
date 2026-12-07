@@ -26,12 +26,16 @@ on:
         description: Slack Notifier Incoming Webhook
         required: true
       
+permissions:
+  contents: read
+  checks: write
+
 jobs:
   mend-sca-scan:
     runs-on: ubuntu-latest
     steps:
       - name: Clone the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.head_sha || github.event.pull_request.head.sha }}
           repository: ${{ inputs.head_repo || github.event.pull_request.head.repo.full_name }}
@@ -39,7 +43,7 @@ jobs:
 
       - name: Download and cache the Mend CLI executable
         id: cache-mend
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         env:
           mend-cache-name: cache-mend-executable
         with:
@@ -61,12 +65,16 @@ jobs:
           MEND_USER_KEY: ${{ secrets.MEND_USER_KEY }}
           MEND_URL: ${{ vars.MEND_SERVER_URL }}
           MEND_SCA_EXCLUDE_DEP_CLASS: ${{ vars.MEND_SCA_EXCLUDE_DEP_CLASS }}
+          # Repo vars are admin-set, but interpolated via env anyway — never
+          # put template-expression values in a shell command position.
+          MEND_PRODUCT: ${{ vars.MEND_PRODUCT_NAME }}
+          MEND_PROJECT: ${{ vars.MEND_PROJECT_NAME }}
         shell: bash
         continue-on-error: true
         timeout-minutes: 20
         run: |
           # Run Mend scan and tee output to both console and file
-          mend dep --no-color -s ${{ vars.MEND_PRODUCT_NAME }}//${{ vars.MEND_PROJECT_NAME }} -u 2>&1 | tee mend-sca-scan-result.txt
+          mend dep --no-color -s "$MEND_PRODUCT"//"$MEND_PROJECT" -u 2>&1 | tee mend-sca-scan-result.txt
 
           # Extract scan results with more robust parsing
           MEND_SCA_SCAN_URL=$(grep -Eo '(http|https)://saas\.whitesourcesoftware\.com[^ ]+' mend-sca-scan-result.txt | head -n 1)
@@ -164,7 +172,7 @@ jobs:
 
       # Step 2: Publish Mend SCA Check
       - name: Publish Mend SCA Check
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
@@ -185,14 +193,18 @@ jobs:
             });
 
       - name: Upload SCA scan report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: mend-sca-report
           path: mend-sca-scan-result.txt
 
       - name: Send slack notification
-        uses: 8398a7/action-slack@v3
+        # NOTE: this action is ARCHIVED upstream (2025-09-13, unmaintained) and its
+        # custom_payload path eval()s its input as JS — see SDKS-5650 notes. Do NOT
+        # add new template expressions to custom_payload; migrate to
+        # slackapi/slack-github-action when touching this step.
+        uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0
         if: always()
         with:
           status: custom

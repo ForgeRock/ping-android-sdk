@@ -37,6 +37,9 @@ on:
       DAVINCI_E2E_CONFIG:
         description: 'Variables for the DaVinci e2e tests'
         required: true
+permissions:
+  contents: read
+
 jobs:
   prepare-device-farm-artifacts:
     runs-on: ubuntu-latest
@@ -44,7 +47,7 @@ jobs:
     steps:
       # Clone the repo
       - name: Clone the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.head_sha || github.event.pull_request.head.sha }}
           repository: ${{ inputs.head_repo || github.event.pull_request.head.repo.full_name }}
@@ -52,13 +55,20 @@ jobs:
 
       # Set up the variables for the tests from the secrets
       - name: Setup config file for e2e tests
+        env:
+          # Env-indirected, not template expression in command position: a secret containing
+          # quotes or $(...) would otherwise execute in the shell. These files
+          # are consumed by the PR's own test code, so a fork must never be
+          # able to influence this write path either way.
+          E2E_CONFIG: ${{ secrets.E2E_CONFIG }}
+          DAVINCI_E2E_CONFIG: ${{ secrets.DAVINCI_E2E_CONFIG }}
         run: |
-          echo "${{ secrets.E2E_CONFIG }}" > journey/src/main/assets/test_config.properties
-          echo "${{ secrets.DAVINCI_E2E_CONFIG }}" > davinci/src/main/assets/davinci_test_config.properties
+          printf '%s' "$E2E_CONFIG" > journey/src/main/assets/test_config.properties
+          printf '%s' "$DAVINCI_E2E_CONFIG" > davinci/src/main/assets/davinci_test_config.properties
 
       # Setup JDK and cache and restore dependencies.
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -72,105 +82,94 @@ jobs:
             --build-cache \
             --parallel
 
-      # List the available build tools versions see https://github.com/r0adkll/sign-android-release/issues/84
+      # List the available build tools versions
       - name: List build tools versions
         run: ls $ANDROID_HOME/build-tools/
 
-      # Sign pingsampleapp-debug.apk
-      - name: Sign pingsampleapp-debug.apk
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: samples/pingsampleapp/build/outputs/apk/debug
-          signingKeyBase64: ${{ secrets.SIGNING_KEYSTORE }}
-          alias: ${{ secrets.SIGNING_ALIAS }}
-          keyStorePassword: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      # Sign all APKs with apksigner (native, no third-party action): the
+      # keystore was previously handed to r0adkll/sign-android-release — a
+      # single-maintainer community action — which meant the app-signing
+      # keystore's security depended on an unpinnable upstream. apksigner is
+      # part of the Android SDK build tools already on the runner.
+      # Produces <apk-basename>-signed.apk next to each input, matching the
+      # action's naming so the upload paths below stay unchanged.
+      - name: Decode signing keystore
         env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+        run: |
+          KEYSTORE="$RUNNER_TEMP/signing.keystore"
+          base64 -d <<< "$SIGNING_KEYSTORE" > "$KEYSTORE"
+          echo "KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+          # Keep the keystore out of the artifact/diff surface; cleanup below.
+          chmod 600 "$KEYSTORE"
+
+      - name: Sign all APKs (app + androidTest)
+        env:
+          SIGNING_ALIAS: ${{ secrets.SIGNING_ALIAS }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           BUILD_TOOLS_VERSION: "35.0.0"
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/${BUILD_TOOLS_VERSION}/apksigner"
+          sign() {
+            local apk="$1"
+            local out="${apk%.apk}-signed.apk"
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE_PATH" \
+              --ks-key-alias "$SIGNING_ALIAS" \
+              --ks-pass env:SIGNING_KEYSTORE_PASSWORD \
+              --key-pass env:SIGNING_KEY_PASSWORD \
+              --out "$out" \
+              "$apk"
+            "$APKSIGNER" verify "$out"
+            echo "signed: $out"
+          }
+          sign samples/pingsampleapp/build/outputs/apk/debug/pingsampleapp-debug.apk
+          sign davinci/build/outputs/apk/androidTest/debug/davinci-debug-androidTest.apk
+          sign journey/build/outputs/apk/androidTest/debug/journey-debug-androidTest.apk
+          sign mfa/oath/build/outputs/apk/androidTest/debug/oath-debug-androidTest.apk
+          sign mfa/push/build/outputs/apk/androidTest/debug/push-debug-androidTest.apk
 
       # Rename to the canonical name expected by downstream run workflows
       - name: Rename pingsampleapp-debug-signed.apk to app-debug-signed.apk
         run: mv samples/pingsampleapp/build/outputs/apk/debug/pingsampleapp-debug-signed.apk samples/pingsampleapp/build/outputs/apk/debug/app-debug-signed.apk
 
-      # Sign davinci-debug-androidTest.apk
-      - name: Sign davinci-debug-androidTest.apk
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: davinci/build/outputs/apk/androidTest/debug
-          signingKeyBase64: ${{ secrets.SIGNING_KEYSTORE }}
-          alias: ${{ secrets.SIGNING_ALIAS }}
-          keyStorePassword: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        env:
-          BUILD_TOOLS_VERSION: "35.0.0"
-
-      # Sign journey-debug-androidTest.apk
-      - name: Sign journey-debug-androidTest.apk
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: journey/build/outputs/apk/androidTest/debug
-          signingKeyBase64: ${{ secrets.SIGNING_KEYSTORE }}
-          alias: ${{ secrets.SIGNING_ALIAS }}
-          keyStorePassword: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        env:
-          BUILD_TOOLS_VERSION: "35.0.0"
-
-      # Sign oath-debug-androidTest.apk
-      - name: Sign oath-debug-androidTest.apk
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: mfa/oath/build/outputs/apk/androidTest/debug
-          signingKeyBase64: ${{ secrets.SIGNING_KEYSTORE }}
-          alias: ${{ secrets.SIGNING_ALIAS }}
-          keyStorePassword: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        env:
-          BUILD_TOOLS_VERSION: "35.0.0"
-
-      # Sign push-debug-androidTest.apk
-      - name: Sign push-debug-androidTest.apk
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: mfa/push/build/outputs/apk/androidTest/debug
-          signingKeyBase64: ${{ secrets.SIGNING_KEYSTORE }}
-          alias: ${{ secrets.SIGNING_ALIAS }}
-          keyStorePassword: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        env:
-          BUILD_TOOLS_VERSION: "35.0.0"
+      - name: Remove decoded keystore
+        if: always()
+        run: rm -f "${KEYSTORE_PATH:-$RUNNER_TEMP/signing.keystore}"
 
       # Publish the signed APKs as build artifacts
       - name: Publish app-debug-signed.apk
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: app-debug-signed.apk
           path: samples/pingsampleapp/build/outputs/apk/debug/app-debug-signed.apk
 
       - name: Publish davinci-debug-androidTest.apk
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: davinci-debug-androidTest-signed.apk
           path: davinci/build/outputs/apk/androidTest/debug/davinci-debug-androidTest-signed.apk
 
       - name: Publish journey-debug-androidTest.apk
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: journey-debug-androidTest-signed.apk
           path: journey/build/outputs/apk/androidTest/debug/journey-debug-androidTest-signed.apk
 
       - name: Publish oath-debug-androidTest.apk
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: oath-debug-androidTest-signed.apk
           path: mfa/oath/build/outputs/apk/androidTest/debug/oath-debug-androidTest-signed.apk
 
       - name: Publish push-debug-androidTest.apk
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
           name: push-debug-androidTest-signed.apk
@@ -178,7 +177,11 @@ jobs:
 
       # Send slack notification ONLY if any of the steps above fail
       - name: Send slack notification
-        uses: 8398a7/action-slack@v3
+        # NOTE: this action is ARCHIVED upstream (2025-09-13, unmaintained) and its
+        # custom_payload path eval()s its input as JS — see SDKS-5650 notes. Do NOT
+        # add new template expressions to custom_payload; migrate to
+        # slackapi/slack-github-action when touching this step.
+        uses: 8398a7/action-slack@77eaa4f1c608a7d68b38af4e3f739dcd8cba273e # v3.19.0
         with:
           status: custom
           fields: all
