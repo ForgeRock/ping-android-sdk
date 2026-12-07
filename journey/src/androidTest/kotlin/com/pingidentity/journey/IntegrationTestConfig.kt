@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Ping Identity Corporation. All rights reserved.
+ * Copyright (c) 2025 - 2026 Ping Identity Corporation. All rights reserved.
  * This software may be modified and distributed under the terms
  * of the MIT license. See the LICENSE file for details.
  */
@@ -40,6 +40,14 @@ object IntegrationTestConfig {
     var backchannelClientSecret: String = ""
         private set
 
+    /**
+     * GitHub run id / attempt, appended to the config by the CI workflows. Used to tag the
+     * disposable e2e users a run creates (see E2eUserName). Blank for local runs.
+     */
+    var runId: String = ""
+        private set
+    var runAttempt: String = ""
+        private set
 
     init {
         try {
@@ -59,6 +67,8 @@ object IntegrationTestConfig {
             discoveryEndPoint = properties.getProperty("discoveryEndPoint", "")
             backchannelClientId = properties.getProperty("backchannelClientId", "")
             backchannelClientSecret = properties.getProperty("backchannelClientSecret", "")
+            runId = properties.getProperty("runId", "")
+            runAttempt = properties.getProperty("runAttempt", "")
 
             inputStream.close()
         } catch (e: IOException) {

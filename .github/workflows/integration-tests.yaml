@@ -70,6 +70,10 @@ jobs:
         run: |
           printf '%s' "$E2E_CONFIG" > journey/src/main/assets/test_config.properties
           printf '%s' "$DAVINCI_E2E_CONFIG" > davinci/src/main/assets/davinci_test_config.properties
+          # Tag the disposable users this run creates (e2e-android-<suite>-<run-id>-<attempt>-...)
+          # so cleanup can attribute them. Numeric GitHub-provided values only. Leading newline:
+          # the secret does not necessarily end with one.
+          printf '\nrunId=%s\nrunAttempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> journey/src/main/assets/test_config.properties
 
       - name: Setup JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

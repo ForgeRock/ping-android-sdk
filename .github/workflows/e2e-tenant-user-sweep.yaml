@@ -1,0 +1,105 @@
+#
+# Copyright (c) 2026 Ping Identity Corporation. All rights reserved.
+#
+# This software may be modified and distributed under the terms
+# of the MIT license. See the LICENSE file for details.
+#
+
+name: E2E tenant user sweep
+
+# Layer 2 of the e2e test-user cleanup (SDKS-5506): a tenant-wide, independently
+# scheduled sweep that deletes the disposable e2e users that per-run cleanup missed
+# (killed runners, cancelled runs, lost devices, ...). Without it the shared tenant
+# accumulates users until it falls over (CRE-5284, 18 Sep 2026: ~50K users, OOM).
+#
+# It runs .github/scripts/tenant-user.mjs `sweep`, which deletes a user ONLY if ALL hold:
+#   - its userName matches the universal convention
+#       e2e-<sdk>-<suite>-<run-id>-<attempt>-<epoch-millis>-<secure-random>
+#     (the legacy push-e2e-* grammar is recognised too, but only when the pattern asks)
+#   - its userName matches the `pattern` input (which can only NARROW the set)
+#   - its mail ends with @example.invalid
+#   - it is older than `min_age_hours` (>= 1) by the epoch embedded in its name, so
+#     users of runs that are still in flight are never touched
+# Anything else - real or shared users such as the static sdkuser - is never deleted.
+#
+# Schedule: every day at midnight UTC. GitHub only fires `schedule` from the default
+# branch. Manual runs (workflow_dispatch) default to a DRY RUN: they list what would be
+# deleted and delete nothing until dry_run is unticked.
+#
+# Credentials: the repo's SVCACCT_ID / SVCACCT_JWK service account (fr:idm:* scope; the
+# script requests only that scope), for the tenant below.
+
+on:
+  schedule:
+    # every day at midnight (UTC)
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+    inputs:
+      pattern:
+        description: >-
+          userName glob; "*" is the only wildcard. Narrows the sweep, e.g. e2e-android-*,
+          e2e-*-journey-* or (legacy leftovers) push-e2e-*. Must start with 3+ literal characters.
+        type: string
+        default: 'e2e-*'
+      min_age_hours:
+        description: Only delete users created more than this many hours ago (minimum 1)
+        type: string
+        default: '6'
+      max_deletes:
+        description: Delete at most this many users in one run (the rest is left for the next sweep)
+        type: string
+        default: '10000'
+      dry_run:
+        description: List what would be deleted, delete nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Never two sweeps at once (a manual run during the scheduled one); do not cancel a running sweep.
+concurrency:
+  group: e2e-tenant-user-sweep
+  cancel-in-progress: false
+
+env:
+  # The tenant the SVCACCT_* service account belongs to. Fixed on purpose (not an input):
+  # a mistyped host must not be able to receive the signed token assertion.
+  AIC_HOST: openam-sdks.forgeblocks.com
+  AIC_REALM: alpha
+
+jobs:
+  sweep:
+    name: Sweep disposable e2e users
+    # Forks have no secrets (and would only fail daily).
+    if: github.repository == 'ForgeRock/unified-sdk-android'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Clone the repository (scripts only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (major bump from v4)
+        with:
+          node-version: '20'
+
+      # The sweep deletes from a shared tenant: do not run it if its own safety tests fail.
+      - name: Self-test the sweep script
+        run: node --test .github/scripts/tenant-user.test.mjs
+
+      - name: Sweep stale e2e users
+        env:
+          SVCACCT_ID: ${{ secrets.SVCACCT_ID }}
+          SVCACCT_JWK: ${{ secrets.SVCACCT_JWK }}
+          # Inputs go through env, never inline into the script. Empty on scheduled runs,
+          # where the script's defaults apply (pattern e2e-*, 6h, cap 10000, real delete).
+          E2E_SWEEP_PATTERN: ${{ inputs.pattern }}
+          E2E_SWEEP_MIN_AGE_HOURS: ${{ inputs.min_age_hours }}
+          E2E_SWEEP_MAX_DELETES: ${{ inputs.max_deletes }}
+          E2E_SWEEP_DRY_RUN: ${{ inputs.dry_run }}
+        run: node .github/scripts/tenant-user.mjs sweep

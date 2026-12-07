@@ -114,7 +114,7 @@ else
     # run would continue without a token, failing later with an unrelated error.
     PUSH_E2E_ADMIN_TOKEN="$(
       AIC_HOST="${PUSH_E2E_HOST:?}" \
-        node .github/scripts/push-e2e/mint-admin-token.mjs
+        node .github/scripts/mint-admin-token.mjs
     )"
     [ -n "$PUSH_E2E_ADMIN_TOKEN" ] || { echo "::error::admin token minting returned no token"; exit 1; }
     export PUSH_E2E_ADMIN_TOKEN

@@ -311,7 +311,7 @@ jobs:
         if: ${{ inputs.push_user_per_run }}
         env:
           AIC_HOST: ${{ inputs.push_host }}
-        run: node .github/scripts/push-e2e/tenant-user.mjs create
+        run: node .github/scripts/tenant-user.mjs create
 
       # ---------------------------------------------------------------------
       # Emulator + poster service + flows
@@ -366,7 +366,7 @@ jobs:
         timeout-minutes: 3
         env:
           AIC_HOST: ${{ inputs.push_host }}
-        run: node .github/scripts/push-e2e/tenant-user.mjs delete
+        run: node .github/scripts/tenant-user.mjs delete
 
       # Structured run log (per-step outcomes, every AM HTTP call with status +
       # duration, final summary report) — recorded by run-push-flows.mjs and

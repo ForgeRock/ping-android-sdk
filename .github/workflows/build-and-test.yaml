@@ -46,6 +46,16 @@ jobs:
           repository: ${{ inputs.head_repo || github.event.pull_request.head.repo.full_name }}
           persist-credentials: false
 
+      # Unit tests for the CI helper script that deletes e2e users from the shared tenant
+      # (no secrets, no network: the sweep runs against a local fake IDM).
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (major bump from v4)
+        with:
+          node-version: '20'
+
+      - name: Test tenant-user script
+        run: node --test .github/scripts/tenant-user.test.mjs
+
       # Setup JDK and cache and restore dependencies.
       - name: Setup JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
