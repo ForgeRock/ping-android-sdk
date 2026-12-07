@@ -22,6 +22,10 @@ name: E2E tenant user sweep
 #     users of runs that are still in flight are never touched
 # Anything else - real or shared users such as the static sdkuser - is never deleted.
 #
+# Exception for ONE-TIME cleanups: a manual run can tick `override_guards`, which turns the
+# convention / mail / age guards off so legacy users can be removed by pattern + mail_pattern
+# alone (the static sdkuser stays protected). Scheduled runs never get it.
+#
 # Schedule: every day at midnight UTC. GitHub only fires `schedule` from the default
 # branch. Manual runs (workflow_dispatch) default to a DRY RUN: they list what would be
 # deleted and delete nothing until dry_run is unticked.
@@ -49,6 +53,21 @@ on:
         description: Delete at most this many users in one run (the rest is left for the next sweep)
         type: string
         default: '10000'
+      override_guards:
+        description: >-
+          ONE-TIME CLEANUP ONLY. Switch OFF the convention, @example.invalid and age
+          guards: only pattern (+ mail_pattern) decide, so legacy users (user<millis>,
+          testuser+..., UUIDs) can be removed. Needs a pattern or mail_pattern that starts
+          with 3+ literal characters; use * as pattern to match any name. The shared
+          sdkuser stays protected. Never applied to scheduled runs. Dry-run first!
+        type: boolean
+        default: false
+      mail_pattern:
+        description: >-
+          Only with override_guards: mail glob a user must also match, e.g. test@auto.com
+          or testuser+*@example.com. Empty = any mail.
+        type: string
+        default: ''
       dry_run:
         description: List what would be deleted, delete nothing
         type: boolean
@@ -103,4 +122,9 @@ jobs:
           E2E_SWEEP_MIN_AGE_HOURS: ${{ inputs.min_age_hours }}
           E2E_SWEEP_MAX_DELETES: ${{ inputs.max_deletes }}
           E2E_SWEEP_DRY_RUN: ${{ inputs.dry_run }}
+          # The guard override exists for manual one-time cleanups only: it is wired from the
+          # dispatch inputs alone, so a scheduled run can never receive it (and the script
+          # refuses it on `schedule` events as a second line of defence).
+          E2E_SWEEP_OVERRIDE_GUARDS: ${{ github.event_name == 'workflow_dispatch' && inputs.override_guards || 'false' }}
+          E2E_SWEEP_MAIL_PATTERN: ${{ github.event_name == 'workflow_dispatch' && inputs.mail_pattern || '' }}
         run: node .github/scripts/tenant-user.mjs sweep

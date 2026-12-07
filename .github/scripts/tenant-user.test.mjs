@@ -14,6 +14,7 @@ import { createServer } from 'node:http';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 
 import {
+  buildQueryFilter,
   buildUserName,
   compilePattern,
   createSession,
@@ -190,6 +191,87 @@ describe('rejectionReason (the safety gates)', () => {
   });
 });
 
+describe('guard override (one-time cleanups)', () => {
+  const override = (argv = []) => options(['--override-guards', ...argv]);
+
+  test('relaxed patterns allow legacy name characters, strict ones still do not', () => {
+    assert.ok(compilePattern('testuser+*', { relaxed: true }).matcher.test('testuser+1460752554-1129086740-4071368648'));
+    assert.ok(compilePattern('*', { relaxed: true }).matcher.test('8fbfbd66-93e4-4111-bf8e-2a3df63312cf'));
+    assert.ok(compilePattern('Test@Auto.com', { relaxed: true }).matcher.test('test@auto.com')); // case-insensitive
+    assert.ok(!compilePattern('a.b-*', { relaxed: true }).matcher.test('axb-1')); // "." is literal, not a regex dot
+    assert.throws(() => compilePattern('testuser+*'), /invalid pattern/);
+    for (const bad of ['a"b*', 'a b*', 'a)*', "a'*", 'a/b*']) {
+      assert.throws(() => compilePattern(bad, { relaxed: true }), /invalid pattern/, bad);
+    }
+  });
+
+  test('is off by default', () => {
+    assert.equal(options().overrideGuards, false);
+    assert.equal(resolveSweepOptions({ env: { E2E_SWEEP_OVERRIDE_GUARDS: 'false' }, argv: [] }).overrideGuards, false);
+  });
+
+  test('is refused on scheduled runs, whatever asks for it', () => {
+    const env = { GITHUB_EVENT_NAME: 'schedule' };
+    assert.throws(() => resolveSweepOptions({ env: { ...env, E2E_SWEEP_OVERRIDE_GUARDS: 'true' }, argv: [] }), /refused on scheduled runs/);
+    assert.throws(() => resolveSweepOptions({ env, argv: ['--override-guards'] }), /refused on scheduled runs/);
+    // ...but a scheduled run without it is unaffected, and a manual run may use it.
+    assert.equal(resolveSweepOptions({ env, argv: [] }).overrideGuards, false);
+    assert.equal(resolveSweepOptions({ env: { GITHUB_EVENT_NAME: 'workflow_dispatch' }, argv: ['--override-guards'] }).overrideGuards, true);
+  });
+
+  test('a mail pattern needs the override', () => {
+    assert.throws(() => options(['--mail-pattern', 'test@auto.com']), /only applies together with --override-guards/);
+  });
+
+  test('it needs a selective pattern', () => {
+    assert.throws(() => override(['--pattern', '*']), /3 literal characters/);
+    assert.throws(() => override(['--pattern', '*', '--mail-pattern', '*@auto.com']), /3 literal characters/);
+    assert.doesNotThrow(() => override(['--pattern', '*', '--mail-pattern', 'test@auto.com']));
+    assert.doesNotThrow(() => override(['--pattern', 'user*']));
+  });
+
+  test('server-side filter uses the literal leading parts only', () => {
+    assert.equal(buildQueryFilter(options()), 'userName sw "e2e-"');
+    assert.equal(buildQueryFilter(override(['--pattern', 'user*'])), 'userName sw "user"');
+    assert.equal(buildQueryFilter(override(['--pattern', '*', '--mail-pattern', 'test@auto.com'])), 'mail eq "test@auto.com"');
+    assert.equal(
+      buildQueryFilter(override(['--pattern', 'testuser+*', '--mail-pattern', 'testuser+*@example.com'])),
+      'userName sw "testuser+" and mail sw "testuser+"',
+    );
+  });
+
+  test('matches the legacy shapes the guards would reject', () => {
+    const legacyJourney = { userName: 'user1794969393581', mail: 'user1794969393581@example.com' };
+    const plus = { userName: 'testuser+1460752554-1129086740-4071368648', mail: 'testuser+1460752554-1129086740-4071368648@example.com' };
+    const uuid = { userName: '8fbfbd66-93e4-4111-bf8e-2a3df63312cf', mail: 'test@auto.com' };
+
+    assert.equal(rejectionReason(legacyJourney, options(['--pattern', 'user*']), NOW), 'not-convention'); // guards on
+    assert.equal(rejectionReason(legacyJourney, override(['--pattern', 'user*']), NOW), null);
+    assert.equal(rejectionReason(plus, override(['--pattern', 'testuser+*']), NOW), null);
+    assert.equal(rejectionReason(uuid, override(['--pattern', '*', '--mail-pattern', 'test@auto.com']), NOW), null);
+    assert.equal(rejectionReason(uuid, override(['--pattern', '*', '--mail-pattern', 'TEST@auto.com']), NOW), null);
+  });
+
+  test('the patterns still decide: other users are untouched', () => {
+    const opts = override(['--pattern', '*', '--mail-pattern', 'test@auto.com']);
+    assert.equal(rejectionReason({ userName: 'someone', mail: 'real@auto.com' }, opts, NOW), 'wrong-mail');
+    assert.equal(rejectionReason({ userName: 'someone' }, opts, NOW), 'wrong-mail');
+    assert.equal(rejectionReason({ userName: 'x1', mail: 'a@example.com' }, override(['--pattern', 'user*']), NOW), 'outside-pattern');
+  });
+
+  test('the age guard is off (brand-new users match too)', () => {
+    const userName = name({ epochMillis: NOW - 1000 });
+    assert.equal(rejectionReason({ userName, mail: 'a@example.com' }, override(['--pattern', 'e2e-*']), NOW), null);
+    assert.equal(rejectionReason({ userName, mail: 'a@example.com' }, options(), NOW), 'wrong-mail');
+  });
+
+  test('the shared static user is protected even with the guards overridden', () => {
+    const sdkuser = { userName: 'sdkuser', mail: 'sdkuser@example.com' };
+    assert.equal(rejectionReason(sdkuser, override(['--pattern', 'sdk*']), NOW), 'protected');
+    assert.equal(rejectionReason({ ...sdkuser, userName: 'SDKUser' }, override(['--pattern', '*', '--mail-pattern', 'sdkuser@*']), NOW), 'protected');
+  });
+});
+
 // ---------------------------------------------------------------------------
 // sweep against a fake IDM over HTTP
 // ---------------------------------------------------------------------------
@@ -226,8 +308,15 @@ describe('sweep against a fake IDM', () => {
       if (req.method === 'GET') {
         const filter = url.searchParams.get('_queryFilter');
         seenQueries.push(filter);
-        const prefix = /^userName sw "(.*)"$/.exec(filter)?.[1];
-        const all = [...store.values()].filter((u) => u.userName.startsWith(prefix));
+        // Understands `<field> sw|eq "<value>"` terms joined by ` and ` (case-insensitive, like DS).
+        const terms = filter.split(' and ').map((t) => /^(userName|mail) (sw|eq) "(.*)"$/.exec(t));
+        assert.ok(terms.every(Boolean), `unsupported filter: ${filter}`);
+        const all = [...store.values()].filter((u) =>
+          terms.every(([, field, op, value]) => {
+            const have = String(u[field] ?? '').toLowerCase();
+            return op === 'sw' ? have.startsWith(value.toLowerCase()) : have === value.toLowerCase();
+          }),
+        );
         const offset = Number(url.searchParams.get('_pagedResultsCookie') ?? 0);
         const page = all.slice(offset, offset + 2); // tiny pages to force the cookie loop
         const next = offset + 2 < all.length ? String(offset + 2) : null;
@@ -332,6 +421,40 @@ describe('sweep against a fake IDM', () => {
   test('a failed query fails the sweep instead of reporting success', async () => {
     validTokens.clear(); // every request is a 401, even after the refresh
     await assert.rejects(sweep(ctx, options(), { nowMs: NOW }), /HTTP 401/);
+  });
+
+  test('override: deletes legacy users selected by name and by mail, nothing else', async () => {
+    addUser('legacy-1', 'user1794969393581', 'user1794969393581@example.com');
+    addUser('legacy-2', 'user1794969393999', 'user1794969393999@example.com');
+    addUser('plus', 'testuser+1460752554-1129086740-4071368648', 'testuser+1460752554-1129086740-4071368648@example.com');
+    addUser('uuid-test', '8fbfbd66-93e4-4111-bf8e-2a3df63312cf', 'test@auto.com');
+    addUser('uuid-real', '0789ffa7-7cab-456e-aeb4-7e04d86eb487', 'someone@company.com');
+    addUser('static', 'sdkuser', 'sdkuser@example.com');
+    addUser('modern', fresh(1)); // a fresh, convention-following user of a run in flight
+
+    // 1) by name
+    let stats = await sweep(ctx, options(['--override-guards', '--pattern', 'user*']), { nowMs: NOW, retryDelayMs: 0 });
+    assert.deepEqual(deleted.sort(), ['legacy-1', 'legacy-2']);
+    assert.equal(stats.deleted, 2);
+
+    // 2) by mail only
+    deleted = [];
+    stats = await sweep(ctx, options(['--override-guards', '--pattern', '*', '--mail-pattern', 'test@auto.com']), { nowMs: NOW, retryDelayMs: 0 });
+    assert.deepEqual(deleted, ['uuid-test']);
+
+    // 3) names with "+"
+    deleted = [];
+    await sweep(ctx, options(['--override-guards', '--pattern', 'testuser+*']), { nowMs: NOW, retryDelayMs: 0 });
+    assert.deepEqual(deleted, ['plus']);
+
+    assert.deepEqual([...store.keys()].sort(), ['modern', 'static', 'uuid-real']);
+  });
+
+  test('override: dry run still deletes nothing', async () => {
+    addUser('legacy-1', 'user1794969393581', 'user1794969393581@example.com');
+    const stats = await sweep(ctx, options(['--override-guards', '--dry-run', '--pattern', 'user*']), { nowMs: NOW });
+    assert.equal(stats.candidates, 1);
+    assert.deepEqual(deleted, []);
   });
 
   test('deleteById treats 404 as success and refuses suspicious ids', async () => {

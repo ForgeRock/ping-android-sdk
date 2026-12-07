@@ -26,6 +26,14 @@
 // (The legacy push POC grammar `push-e2e-<tag>-<epoch seconds>` is still recognised so
 // old leftovers can be cleaned by passing --pattern 'push-e2e-*'.)
 //
+// ONE-TIME CLEANUPS: --override-guards (E2E_SWEEP_OVERRIDE_GUARDS=true) switches the
+// convention / mail-domain / age guards OFF, so legacy users that never followed the
+// convention can be removed. Then ONLY --pattern (userName glob) and --mail-pattern (mail
+// glob) decide, both case-insensitive, `*` is the only wildcard, and at least one of them
+// needs 3+ leading literal characters (they become the server-side query). Still protected:
+// PROTECTED_USER_NAMES (the shared static test user). It is refused on `schedule` events.
+// Always run it with --dry-run first and read the list.
+//
 // Usage:
 //   node tenant-user.mjs create   create a user named per the convention (best-effort sweep first)
 //   node tenant-user.mjs delete   delete the user in PUSH_E2E_RUN_USER_ID (never fails the job)
@@ -43,7 +51,10 @@
 //            E2E_SWEEP_MIN_AGE_HOURS    age floor in hours, >= 1 (default 6)
 //            E2E_SWEEP_DRY_RUN          `true` = list what would be deleted, delete nothing
 //            E2E_SWEEP_MAX_DELETES      cap per run (default 10000; the rest goes next time)
-//          The same can be given as flags: --pattern, --min-age-hours, --dry-run, --max-deletes.
+//            E2E_SWEEP_OVERRIDE_GUARDS  `true` = one-time cleanup mode, see above (manual runs only)
+//            E2E_SWEEP_MAIL_PATTERN     mail glob, only together with the override
+//          The same can be given as flags: --pattern, --min-age-hours, --dry-run, --max-deletes,
+//          --override-guards, --mail-pattern.
 //
 // Output of `create`:
 //   - in GitHub Actions (GITHUB_ENV set): PUSH_E2E_RUN_USER / PUSH_E2E_RUN_PASSWORD (masked) /
@@ -69,6 +80,8 @@ export const DEFAULT_PATTERN = 'e2e-*';
 export const DEFAULT_MIN_AGE_HOURS = 6;
 export const MIN_AGE_FLOOR_HOURS = 1;
 export const DEFAULT_MAX_DELETES = 10_000;
+// Never deleted, not even with the guards overridden: the static user every e2e suite logs in as.
+export const PROTECTED_USER_NAMES = Object.freeze(['sdkuser']);
 
 const UNIVERSAL_NAME = /^e2e-(android|ios|js)-([a-z0-9]+)-(local|\d+-\d+)-(\d{13})-([a-z0-9]{6,32})$/;
 const LEGACY_PUSH_NAME = /^push-e2e-(local|\d+-\d+)-(\d{10})$/;
@@ -111,15 +124,25 @@ export function parseUserName(name) {
 // Pattern = lowercase alphanumerics, `-` and `*` (the only wildcard). The literal part before
 // the first `*` must be >= 3 chars: it becomes the server-side `sw` filter, and a pattern like
 // `*` must never mean "the whole tenant".
-export function compilePattern(pattern) {
-  if (!/^[a-z0-9*-]+$/.test(pattern)) {
-    throw new Error(`invalid pattern "${pattern}": only a-z, 0-9, "-" and "*" are allowed`);
+//
+// `relaxed` (guard-override mode only) additionally allows A-Z _ . + @ and, for the userName,
+// a bare `*`; matching becomes case-insensitive. Quotes, spaces and anything else that could
+// alter the query filter or the regex stay rejected.
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+
+export function compilePattern(pattern, { relaxed = false } = {}) {
+  const allowed = relaxed ? /^[A-Za-z0-9*+_.@-]+$/ : /^[a-z0-9*-]+$/;
+  if (!allowed.test(pattern)) {
+    throw new Error(
+      `invalid pattern "${pattern}": only ${relaxed ? 'letters, digits, "-_.+@"' : 'a-z, 0-9, "-"'} and "*" are allowed`,
+    );
   }
-  const prefix = pattern.split('*')[0];
-  if (prefix.length < 3) {
+  const parts = pattern.replace(/\*+/g, '*').split('*');
+  const prefix = parts[0];
+  if (!relaxed && prefix.length < 3) {
     throw new Error(`invalid pattern "${pattern}": it must start with at least 3 literal characters (e.g. e2e-*)`);
   }
-  const matcher = new RegExp(`^${pattern.replace(/\*+/g, '.*')}$`);
+  const matcher = new RegExp(`^${parts.map(escapeRegExp).join('.*')}$`, relaxed ? 'i' : '');
   return { prefix, matcher };
 }
 
@@ -131,6 +154,8 @@ export function resolveSweepOptions({ env = process.env, argv = [] } = {}) {
       'min-age-hours': { type: 'string' },
       'max-deletes': { type: 'string' },
       'dry-run': { type: 'boolean' },
+      'override-guards': { type: 'boolean' },
+      'mail-pattern': { type: 'string' },
     },
     strict: true,
   });
@@ -138,6 +163,17 @@ export function resolveSweepOptions({ env = process.env, argv = [] } = {}) {
   const minAgeHours = Number(values['min-age-hours'] ?? (env.E2E_SWEEP_MIN_AGE_HOURS || DEFAULT_MIN_AGE_HOURS));
   const maxDeletes = Number(values['max-deletes'] ?? (env.E2E_SWEEP_MAX_DELETES || DEFAULT_MAX_DELETES));
   const dryRun = values['dry-run'] ?? env.E2E_SWEEP_DRY_RUN === 'true';
+  const overrideGuards = values['override-guards'] ?? env.E2E_SWEEP_OVERRIDE_GUARDS === 'true';
+  const mailPattern = values['mail-pattern'] ?? (env.E2E_SWEEP_MAIL_PATTERN || '');
+
+  // The override is for deliberate, manual, one-time cleanups. The workflow already withholds
+  // it from scheduled runs; this makes the script refuse it too, whatever calls it.
+  if (overrideGuards && env.GITHUB_EVENT_NAME === 'schedule') {
+    throw new Error('--override-guards is for manual one-time cleanups and is refused on scheduled runs');
+  }
+  if (mailPattern && !overrideGuards) {
+    throw new Error('--mail-pattern only applies together with --override-guards');
+  }
 
   if (!Number.isFinite(minAgeHours) || minAgeHours < MIN_AGE_FLOOR_HOURS) {
     throw new Error(`min age must be a number >= ${MIN_AGE_FLOOR_HOURS} hour (it protects other runs' in-flight users)`);
@@ -145,12 +181,57 @@ export function resolveSweepOptions({ env = process.env, argv = [] } = {}) {
   if (!Number.isInteger(maxDeletes) || maxDeletes < 1) {
     throw new Error('max deletes must be a positive integer');
   }
-  return { pattern, ...compilePattern(pattern), minAgeHours, maxDeletes, dryRun };
+  const name = compilePattern(pattern, { relaxed: overrideGuards });
+  const mail = mailPattern ? compilePattern(mailPattern, { relaxed: true }) : null;
+  if (overrideGuards && name.prefix.length < 3 && !(mail && mail.prefix.length >= 3)) {
+    throw new Error('with --override-guards, --pattern or --mail-pattern must start with at least 3 literal characters');
+  }
+  return {
+    pattern,
+    prefix: name.prefix,
+    matcher: name.matcher,
+    mailPattern,
+    mailPrefix: mail?.prefix ?? '',
+    mailMatcher: mail?.matcher ?? null,
+    minAgeHours,
+    maxDeletes,
+    dryRun,
+    overrideGuards,
+  };
+}
+
+// Server-side narrowing: only the literal leading parts of the patterns can be pushed to IDM.
+export function buildQueryFilter(options) {
+  const terms = [];
+  if (options.prefix) {
+    terms.push(`userName sw "${options.prefix}"`);
+  }
+  if (options.mailMatcher) {
+    if (!options.mailPattern.includes('*')) {
+      terms.push(`mail eq "${options.mailPattern}"`);
+    } else if (options.mailPrefix) {
+      terms.push(`mail sw "${options.mailPrefix}"`);
+    }
+  }
+  return terms.join(' and ');
 }
 
 // Why a user is NOT swept (or null when it is a candidate). Order matters: cheapest first.
 export function rejectionReason(user, options, nowMs) {
   const name = String(user.userName ?? '');
+  if (options.overrideGuards) {
+    // One-time cleanup: only the explicit patterns decide (no convention / mail domain / age).
+    if (PROTECTED_USER_NAMES.includes(name.toLowerCase())) {
+      return 'protected';
+    }
+    if (!options.matcher.test(name)) {
+      return 'outside-pattern';
+    }
+    if (options.mailMatcher && !options.mailMatcher.test(String(user.mail ?? ''))) {
+      return 'wrong-mail';
+    }
+    return null;
+  }
   if (!options.matcher.test(name)) {
     return 'outside-pattern';
   }
@@ -364,6 +445,7 @@ export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } =
     'not-convention': 0,
     'wrong-mail': 0,
     'too-fresh': 0,
+    protected: 0,
     candidates: 0,
     deferred: 0,
     deleted: 0,
@@ -374,7 +456,10 @@ export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } =
 
   // _id must be requested explicitly: with _fields set, the response contains
   // ONLY the listed fields, and the DELETE below needs user._id.
-  const users = await queryAll(ctx, `userName sw "${options.prefix}"`, 'userName,mail,_id');
+  if (options.overrideGuards) {
+    log(`WARNING: guards overridden (pattern=${options.pattern} mail-pattern=${options.mailPattern || '(any)'}): only the patterns decide`);
+  }
+  const users = await queryAll(ctx, buildQueryFilter(options), 'userName,mail,_id');
   const candidates = [];
   for (const user of users) {
     stats.scanned += 1;
@@ -382,7 +467,8 @@ export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } =
     if (reason) {
       stats[reason] += 1;
     } else {
-      candidates.push({ id: user._id, name: user.userName, createdAtMs: parseUserName(user.userName).createdAtMs });
+      // Overridden users need not follow the convention, so there may be no embedded time.
+      candidates.push({ id: user._id, name: user.userName, createdAtMs: parseUserName(user.userName)?.createdAtMs ?? 0 });
     }
   }
   candidates.sort((a, b) => a.createdAtMs - b.createdAtMs); // oldest first
@@ -422,9 +508,10 @@ export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } =
 
 function reportSweep(stats, options) {
   const lines = [
-    `pattern=${options.pattern} min-age=${options.minAgeHours}h max-deletes=${options.maxDeletes}${stats.dryRun ? ' (DRY RUN)' : ''}`,
+    ...(options.overrideGuards ? [`GUARDS OVERRIDDEN (one-time cleanup): mail-pattern=${options.mailPattern || '(any)'}`] : []),
+    `pattern=${options.pattern} min-age=${options.overrideGuards ? 'not applied' : `${options.minAgeHours}h`} max-deletes=${options.maxDeletes}${stats.dryRun ? ' (DRY RUN)' : ''}`,
     `scanned=${stats.scanned} candidates=${stats.candidates} ${stats.dryRun ? 'would-delete' : 'deleted'}=${stats.dryRun ? stats.candidates - stats.deferred : stats.deleted} failed=${stats.failed} deferred=${stats.deferred}`,
-    `skipped: outside-pattern=${stats['outside-pattern']} not-convention=${stats['not-convention']} wrong-mail=${stats['wrong-mail']} too-fresh=${stats['too-fresh']}`,
+    `skipped: outside-pattern=${stats['outside-pattern']} not-convention=${stats['not-convention']} wrong-mail=${stats['wrong-mail']} too-fresh=${stats['too-fresh']} protected=${stats.protected}`,
   ];
   lines.forEach((line) => log(line));
   if (process.env.GITHUB_STEP_SUMMARY) {
