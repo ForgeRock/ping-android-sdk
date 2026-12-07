@@ -71,8 +71,9 @@ env:
 jobs:
   sweep:
     name: Sweep disposable e2e users
-    # Forks have no secrets (and would only fail daily).
-    if: github.repository == 'ForgeRock/unified-sdk-android'
+    # Forks have no secrets (and would only fail daily). Keyed on the owner, not the full
+    # name: the repo has been renamed before (unified-sdk-android -> ping-android-sdk).
+    if: github.repository_owner == 'ForgeRock'
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
