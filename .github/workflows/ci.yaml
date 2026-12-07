@@ -27,7 +27,12 @@ on:
 # queueing behind it (with 3-parallel-limit BrowserStack and 45-min emulator
 # jobs, queue accumulation is the real cost).
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # issue_comment (e.g. /run-ci) has no top-level pull_request — the PR ref is
+  # at issue.pull_request, so fall back to issue.number before github.ref.
+  # Without it, every comment-triggered run collapses into ONE group keyed on
+  # the default-branch ref and new runs cancel in-flight /run-ci executions
+  # across all PRs.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
   cancel-in-progress: true
 
 permissions:

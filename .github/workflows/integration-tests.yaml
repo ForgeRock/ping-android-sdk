@@ -126,7 +126,7 @@ jobs:
 
       - name: Publish test results
         if: success() || failure()
-        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.0.0
+        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
         with:
           name: Integration tests results - API Level ${{ matrix.api-level }} - ${{ matrix.target }}
           path: '**/build/outputs/androidTest-results/**/TEST-*.xml'
