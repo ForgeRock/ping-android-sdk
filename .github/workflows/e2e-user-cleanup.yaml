@@ -29,8 +29,9 @@ name: E2E user cleanup
 # still running (its polling step dies on a single failed curl/jq, or times out). Deleting
 # the run's users then would pull them out from under live tests, and users created
 # afterwards would leak anyway. ci.yaml therefore passes `browserstack_terminal`, true only
-# when the build was observed in a terminal state (or never started). Otherwise this job
-# skips, with a warning, and leaves the users to the daily sweep.
+# when the build was observed in a terminal state, or the launch job was skipped (nothing
+# started). A FAILED launch is ambiguous (the build may have started with its id lost), so it
+# skips too. Otherwise this job skips, with a warning, and leaves the users to the daily sweep.
 #
 # IT NEVER REPLACES THE TEST RESULT: tenant-user.mjs turns every problem into a warning
 # and exits 0, and the job is continue-on-error, so a broken cleanup cannot turn a green
@@ -51,7 +52,7 @@ on:
       browserstack_terminal:
         description: >-
           True only if no BrowserStack build of this run can still be running (its results job
-          saw a terminal state, or the build never started). When false, cleanup is skipped.
+          saw a terminal state, or the launch job was skipped). When false, cleanup is skipped.
         type: boolean
         default: false
     secrets:

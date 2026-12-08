@@ -388,9 +388,13 @@ jobs:
   #
   # BrowserStack gate: the journey tests run on remote devices, and the results job can end
   # early (polling dies on one failed curl) while the build is still running. Cleanup then
-  # would delete users under live tests. So `browserstack_terminal` is true only if the
-  # results job OBSERVED a terminal build state (also when tests failed), or never had a
-  # build to wait for (skipped). Otherwise the job warns and skips; the daily sweep covers it.
+  # would delete users under live tests. So `browserstack_terminal` is true only if
+  #   - the results job OBSERVED a terminal build state (also when tests failed), or
+  #   - the LAUNCH job was skipped, i.e. nothing was ever started.
+  # A skipped RESULTS job proves nothing: it is also skipped when the launch job failed after
+  # BrowserStack accepted the build but before the build id was recorded (lost response),
+  # so a failed launch counts as "unknown". Otherwise the job warns and skips; the daily
+  # sweep covers it.
   #
   # Runs on pass AND fail, not when the run was cancelled (the daily sweep covers that),
   # and only if at least one of those jobs ran. Same-repo only, like the jobs it follows:
@@ -407,13 +411,14 @@ jobs:
     needs:
       - resolve-context
       - integration-tests
+      - browserstack-journey-run
       - browserstack-journey-results
       - push-aic-integration-tests
     uses: ./.github/workflows/e2e-user-cleanup.yaml
     with:
       head_sha: ${{ needs.resolve-context.outputs.head_sha }}
       head_repo: ${{ needs.resolve-context.outputs.head_repo }}
-      browserstack_terminal: ${{ needs.browserstack-journey-results.result == 'skipped' || needs.browserstack-journey-results.outputs.browserstack-journey-build-terminal == 'true' }}
+      browserstack_terminal: ${{ needs.browserstack-journey-run.result == 'skipped' || needs.browserstack-journey-results.outputs.browserstack-journey-build-terminal == 'true' }}
     secrets:
       SVCACCT_ID: ${{ secrets.SVCACCT_ID }}
       SVCACCT_JWK: ${{ secrets.SVCACCT_JWK }}
