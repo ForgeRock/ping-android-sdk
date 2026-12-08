@@ -376,6 +376,41 @@ jobs:
     with:
       browserstack-push-build-id: ${{ needs.browserstack-push-run.outputs.browserstack-push-build-id }}
 
+  # Delete the disposable e2e users this run created on the shared tenant (SDKS-5506,
+  # Layer 1). ONE job at the very end, not a step per test job: all jobs of a run share
+  # the same <run-id>-<attempt> tag and overlap in time, so a per-job cleanup would delete
+  # users another job is still using. It needs every job that creates tenant users:
+  #   integration-tests          (emulator: every module's androidTests, incl. journey)
+  #   browserstack-journey-results   (waits for the BrowserStack build to be terminal)
+  #   push-aic-integration-tests (push e2e; also deletes its own user, this is the net)
+  # Add a suite's results job here when it starts creating tenant users. (DaVinci users
+  # live in PingOne, not on this tenant, so they are out of scope.)
+  #
+  # Runs on pass AND fail, not when the run was cancelled (the daily sweep covers that),
+  # and only if at least one of those jobs ran. Same-repo only, like the jobs it follows:
+  # forks never ran them, and never get the service-account secrets. It cannot fail the
+  # run: tenant-user.mjs only ever warns, and the called job is continue-on-error.
+  e2e-user-cleanup:
+    name: Clean up e2e test users
+    if: >-
+      ${{ !cancelled()
+      && needs.resolve-context.outputs.head_repo == github.repository
+      && (needs.integration-tests.result != 'skipped'
+          || needs.browserstack-journey-results.result != 'skipped'
+          || needs.push-aic-integration-tests.result != 'skipped') }}
+    needs:
+      - resolve-context
+      - integration-tests
+      - browserstack-journey-results
+      - push-aic-integration-tests
+    uses: ./.github/workflows/e2e-user-cleanup.yaml
+    with:
+      head_sha: ${{ needs.resolve-context.outputs.head_sha }}
+      head_repo: ${{ needs.resolve-context.outputs.head_repo }}
+    secrets:
+      SVCACCT_ID: ${{ secrets.SVCACCT_ID }}
+      SVCACCT_JWK: ${{ secrets.SVCACCT_JWK }}
+
   # Run Mend SCA Scan — skip for fork PRs (Mend credentials unavailable).
   # SECURITY: head_repo == github.repository covers every event path — the old
   # (event != pull_request || same-repo) form was vacuously true for

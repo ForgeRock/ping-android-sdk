@@ -9,7 +9,8 @@ name: E2E tenant user sweep
 
 # Layer 2 of the e2e test-user cleanup (SDKS-5506): a tenant-wide, independently
 # scheduled sweep that deletes the disposable e2e users that per-run cleanup missed
-# (killed runners, cancelled runs, lost devices, ...). Without it the shared tenant
+# (killed runners, cancelled runs, lost devices, ...). Layer 1 is e2e-user-cleanup.yaml,
+# called once at the end of every CI run from ci.yaml. Without it the shared tenant
 # accumulates users until it falls over (CRE-5284, 18 Sep 2026: ~50K users, OOM).
 #
 # It runs .github/scripts/tenant-user.mjs `sweep`, which deletes a user ONLY if ALL hold:

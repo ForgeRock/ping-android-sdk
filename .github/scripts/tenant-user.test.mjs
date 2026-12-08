@@ -21,6 +21,7 @@ import {
   deleteById,
   parseUserName,
   rejectionReason,
+  resolveCleanupOptions,
   resolveSweepOptions,
   runTag,
   sweep,
@@ -188,6 +189,58 @@ describe('rejectionReason (the safety gates)', () => {
     const legacy = { userName: `push-e2e-1-1-${(NOW - 10 * HOUR) / 1000}`, mail: 'a@example.invalid' };
     assert.equal(rejectionReason(legacy, options(), NOW), 'outside-pattern');
     assert.equal(rejectionReason(legacy, options(['--pattern', 'push-e2e-*']), NOW), null);
+  });
+});
+
+describe('run cleanup (Layer 1)', () => {
+  const cleanup = (argv = [], env = { GITHUB_RUN_ID: '123' }) => resolveCleanupOptions({ env, argv });
+  const user = (overrides = {}) => {
+    const userName = name({ epochMillis: NOW - 1000, ...overrides }); // seconds old: age must not matter
+    return { userName, mail: `${userName}@example.invalid` };
+  };
+
+  test('defaults to this run and the android sdk', () => {
+    const o = cleanup();
+    assert.equal(o.runId, '123');
+    assert.equal(o.pattern, 'e2e-android-*');
+    assert.equal(o.dryRun, false);
+    assert.equal(buildQueryFilter(o), 'userName sw "e2e-android-"');
+  });
+
+  test('suite and sdk narrow the query', () => {
+    assert.equal(buildQueryFilter(cleanup(['--suite', 'journey'])), 'userName sw "e2e-android-journey-"');
+    assert.equal(buildQueryFilter(cleanup(['--sdk', 'ios'])), 'userName sw "e2e-ios-"');
+    assert.throws(() => cleanup(['--sdk', 'macos']), /sdk must be one of/);
+    assert.throws(() => cleanup(['--suite', 'my-suite']), /invalid suite/);
+  });
+
+  test('refuses to run without a numeric run id (never the shared local tag)', () => {
+    assert.throws(() => cleanup([], {}), /numeric run id/);
+    assert.throws(() => cleanup([], { GITHUB_RUN_ID: 'local' }), /numeric run id/);
+    assert.throws(() => cleanup(['--run-id', 'local'], {}), /numeric run id/);
+    assert.throws(() => cleanup(['--run-id', '12x'], {}), /numeric run id/);
+    assert.equal(cleanup(['--run-id', '999'], {}).runId, '999');
+  });
+
+  test('selects this run, any attempt, any age', () => {
+    const o = cleanup();
+    assert.equal(rejectionReason(user({ tag: '123-1' }), o, NOW), null);
+    assert.equal(rejectionReason(user({ tag: '123-2' }), o, NOW), null); // a rerun's earlier attempt
+  });
+
+  test('leaves other runs, local runs and other sdks alone', () => {
+    const o = cleanup();
+    assert.equal(rejectionReason(user({ tag: '1234-1' }), o, NOW), 'other-run'); // prefix of the id is not a match
+    assert.equal(rejectionReason(user({ tag: '12-1' }), o, NOW), 'other-run');
+    assert.equal(rejectionReason(user({ tag: 'local' }), o, NOW), 'other-run');
+    assert.equal(rejectionReason(user({ sdk: 'ios', tag: '123-1' }), o, NOW), 'outside-pattern');
+  });
+
+  test('keeps the convention and mail guards', () => {
+    const o = cleanup();
+    assert.equal(rejectionReason({ userName: 'e2e-android-sdkuser', mail: 'x@example.invalid' }, o, NOW), 'not-convention');
+    assert.equal(rejectionReason({ ...user({ tag: '123-1' }), mail: 'a@example.com' }, o, NOW), 'wrong-mail');
+    assert.equal(rejectionReason({ userName: 'sdkuser', mail: 'sdkuser@example.com' }, o, NOW), 'outside-pattern');
   });
 });
 
@@ -448,6 +501,31 @@ describe('sweep against a fake IDM', () => {
     assert.deepEqual(deleted, ['plus']);
 
     assert.deepEqual([...store.keys()].sort(), ['modern', 'static', 'uuid-real']);
+  });
+
+  test('run cleanup: deletes exactly this run\'s users, however fresh, and nothing else', async () => {
+    const mine = (i, tag = '777-1') => name({ tag, epochMillis: NOW - 5000, random: `mine${String(i).padStart(6, '0')}` });
+    for (let i = 0; i < 5; i += 1) addUser(`mine-${i}`, mine(i));
+    addUser('mine-rerun', mine(9, '777-2')); // another attempt of the same run
+    addUser('other-run', mine(1, '778-1'));
+    addUser('other-sdk', name({ sdk: 'ios', tag: '777-1', random: 'ios000000' }));
+    addUser('local', mine(2, 'local'));
+    addUser('old-sweepable', old('journey', 1)); // aged, but belongs to run 123: not this run's
+    addUser('static', 'sdkuser', 'sdkuser@example.com');
+
+    const stats = await sweep(ctx, resolveCleanupOptions({ env: { GITHUB_RUN_ID: '777' }, argv: [] }), { nowMs: NOW, retryDelayMs: 0 });
+
+    assert.deepEqual(deleted.sort(), ['mine-0', 'mine-1', 'mine-2', 'mine-3', 'mine-4', 'mine-rerun']);
+    assert.equal(stats.deleted, 6);
+    assert.equal(stats['other-run'], 3); // other-run, local, old-sweepable (ios is excluded server-side)
+    assert.deepEqual([...store.keys()].sort(), ['local', 'old-sweepable', 'other-run', 'other-sdk', 'static']);
+  });
+
+  test('run cleanup: dry run deletes nothing', async () => {
+    addUser('mine', name({ tag: '777-1', epochMillis: NOW - 5000 }));
+    const stats = await sweep(ctx, resolveCleanupOptions({ env: { GITHUB_RUN_ID: '777' }, argv: ['--dry-run'] }), { nowMs: NOW });
+    assert.equal(stats.candidates, 1);
+    assert.deepEqual(deleted, []);
   });
 
   test('override: dry run still deletes nothing', async () => {

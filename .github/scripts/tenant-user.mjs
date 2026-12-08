@@ -38,6 +38,7 @@
 //   node tenant-user.mjs create   create a user named per the convention (best-effort sweep first)
 //   node tenant-user.mjs delete   delete the user in PUSH_E2E_RUN_USER_ID (never fails the job)
 //   node tenant-user.mjs sweep    tenant-wide aged sweep of disposable users
+//   node tenant-user.mjs cleanup-run   delete the disposable users of ONE finished CI run
 //
 // Inputs (env):
 //   SVCACCT_ID, SVCACCT_JWK   service account used to mint a token (needs the fr:idm:* scope)
@@ -47,6 +48,12 @@
 //   create:  E2E_SDK (default android), E2E_SUITE (default push); GITHUB_RUN_ID /
 //            GITHUB_RUN_ATTEMPT form the run tag (absent -> `local`)
 //   delete:  PUSH_E2E_RUN_USER_ID   managed object id returned by `create`
+//   cleanup-run: GITHUB_RUN_ID (or --run-id), E2E_SDK (default android), --suite (optional),
+//            --dry-run. Layer 1 of SDKS-5506: run it ONCE, after every job of the run that
+//            creates users has finished. It deletes users whose name carries this run id
+//            (any attempt: attempts of one run never overlap) and the sdk, ignoring age.
+//            It refuses the shared `local` tag and NEVER fails the job: problems become
+//            warnings, and the scheduled sweep removes whatever was left.
 //   sweep:   E2E_SWEEP_PATTERN          userName glob, `*` wildcard only (default e2e-*)
 //            E2E_SWEEP_MIN_AGE_HOURS    age floor in hours, >= 1 (default 6)
 //            E2E_SWEEP_DRY_RUN          `true` = list what would be deleted, delete nothing
@@ -216,6 +223,46 @@ export function buildQueryFilter(options) {
   return terms.join(' and ');
 }
 
+// Options for `cleanup-run`: same engine as the sweep, selected by run id instead of by age.
+export function resolveCleanupOptions({ env = process.env, argv = [] } = {}) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      'run-id': { type: 'string' },
+      sdk: { type: 'string' },
+      suite: { type: 'string' },
+      'dry-run': { type: 'boolean' },
+    },
+    strict: true,
+  });
+  const runId = values['run-id'] ?? env.GITHUB_RUN_ID ?? '';
+  if (!/^\d+$/.test(runId)) {
+    // `local` is shared by every developer machine: it must never be cleaned up here.
+    throw new Error('a numeric run id is required (GITHUB_RUN_ID or --run-id); the shared `local` tag is never cleaned up');
+  }
+  const sdk = values.sdk ?? (env.E2E_SDK || 'android');
+  if (!SDKS.includes(sdk)) {
+    throw new Error(`sdk must be one of ${SDKS.join(', ')} (got "${sdk}")`);
+  }
+  const suite = values.suite ?? '';
+  if (suite && !/^[a-z0-9]+$/.test(suite)) {
+    throw new Error(`invalid suite "${suite}"`);
+  }
+  const pattern = `e2e-${sdk}-${suite ? `${suite}-` : ''}*`;
+  return {
+    pattern,
+    ...compilePattern(pattern),
+    mailPattern: '',
+    mailPrefix: '',
+    mailMatcher: null,
+    minAgeHours: 0,
+    maxDeletes: DEFAULT_MAX_DELETES,
+    dryRun: values['dry-run'] ?? env.E2E_SWEEP_DRY_RUN === 'true',
+    overrideGuards: false,
+    runId,
+  };
+}
+
 // Why a user is NOT swept (or null when it is a candidate). Order matters: cheapest first.
 export function rejectionReason(user, options, nowMs) {
   const name = String(user.userName ?? '');
@@ -241,6 +288,10 @@ export function rejectionReason(user, options, nowMs) {
   }
   if (!String(user.mail ?? '').toLowerCase().endsWith(`@${DISPOSABLE_MAIL_DOMAIN}`)) {
     return 'wrong-mail';
+  }
+  if (options.runId) {
+    // Run cleanup: the run is over, so age is irrelevant; only its own users qualify.
+    return parsed.tag.split('-')[0] === options.runId ? null : 'other-run';
   }
   if (!(parsed.createdAtMs <= nowMs - options.minAgeHours * 3_600_000)) {
     return 'too-fresh'; // also catches timestamps in the future
@@ -445,6 +496,7 @@ export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } =
     'not-convention': 0,
     'wrong-mail': 0,
     'too-fresh': 0,
+    'other-run': 0,
     protected: 0,
     candidates: 0,
     deferred: 0,
@@ -509,13 +561,14 @@ export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } =
 function reportSweep(stats, options) {
   const lines = [
     ...(options.overrideGuards ? [`GUARDS OVERRIDDEN (one-time cleanup): mail-pattern=${options.mailPattern || '(any)'}`] : []),
-    `pattern=${options.pattern} min-age=${options.overrideGuards ? 'not applied' : `${options.minAgeHours}h`} max-deletes=${options.maxDeletes}${stats.dryRun ? ' (DRY RUN)' : ''}`,
+    ...(options.runId ? [`run cleanup: run-id=${options.runId} (every attempt)`] : []),
+    `pattern=${options.pattern} min-age=${options.overrideGuards || options.runId ? 'not applied' : `${options.minAgeHours}h`} max-deletes=${options.maxDeletes}${stats.dryRun ? ' (DRY RUN)' : ''}`,
     `scanned=${stats.scanned} candidates=${stats.candidates} ${stats.dryRun ? 'would-delete' : 'deleted'}=${stats.dryRun ? stats.candidates - stats.deferred : stats.deleted} failed=${stats.failed} deferred=${stats.deferred}`,
-    `skipped: outside-pattern=${stats['outside-pattern']} not-convention=${stats['not-convention']} wrong-mail=${stats['wrong-mail']} too-fresh=${stats['too-fresh']} protected=${stats.protected}`,
+    `skipped: outside-pattern=${stats['outside-pattern']} not-convention=${stats['not-convention']} wrong-mail=${stats['wrong-mail']} too-fresh=${stats['too-fresh']} other-run=${stats['other-run']} protected=${stats.protected}`,
   ];
   lines.forEach((line) => log(line));
   if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Tenant e2e user sweep\n\n${lines.map((l) => `- \`${l}\``).join('\n')}\n`);
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${options.runId ? 'E2E run user cleanup' : 'Tenant e2e user sweep'}\n\n${lines.map((l) => `- \`${l}\``).join('\n')}\n`);
   }
 }
 
@@ -637,8 +690,8 @@ function makeContext() {
 
 async function main() {
   const command = process.argv[2];
-  if (!['create', 'delete', 'sweep'].includes(command)) {
-    fail('usage: tenant-user.mjs create|delete|sweep');
+  if (!['create', 'delete', 'sweep', 'cleanup-run'].includes(command)) {
+    fail('usage: tenant-user.mjs create|delete|sweep|cleanup-run');
   }
   const hasCredentials = Boolean(process.env.SVCACCT_ID && process.env.SVCACCT_JWK);
 
@@ -658,6 +711,25 @@ async function main() {
       await deleteUser(makeContext(), userId);
     } catch (error) {
       console.error(`::warning::cannot delete test user ${userId} (${error.message}); the next sweep will remove it`);
+    }
+    return;
+  }
+
+  // Same contract as `delete`: cleanup is housekeeping and must never replace the result of
+  // the run it cleans up after. Anything that goes wrong becomes a warning.
+  if (command === 'cleanup-run') {
+    try {
+      const options = resolveCleanupOptions({ argv: process.argv.slice(3) });
+      if (!hasCredentials) {
+        throw new Error('missing service-account credentials');
+      }
+      const stats = await sweep(makeContext(), options);
+      reportSweep(stats, options);
+      if (stats.failed > 0) {
+        console.error(`::warning::${stats.failed} test user(s) of run ${options.runId} could not be deleted; the scheduled sweep will remove them`);
+      }
+    } catch (error) {
+      console.error(`::warning::run cleanup skipped (${error.message}); the scheduled sweep will remove leftover users`);
     }
     return;
   }
