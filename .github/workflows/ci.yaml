@@ -386,6 +386,12 @@ jobs:
   # Add a suite's results job here when it starts creating tenant users. (DaVinci users
   # live in PingOne, not on this tenant, so they are out of scope.)
   #
+  # BrowserStack gate: the journey tests run on remote devices, and the results job can end
+  # early (polling dies on one failed curl) while the build is still running. Cleanup then
+  # would delete users under live tests. So `browserstack_terminal` is true only if the
+  # results job OBSERVED a terminal build state (also when tests failed), or never had a
+  # build to wait for (skipped). Otherwise the job warns and skips; the daily sweep covers it.
+  #
   # Runs on pass AND fail, not when the run was cancelled (the daily sweep covers that),
   # and only if at least one of those jobs ran. Same-repo only, like the jobs it follows:
   # forks never ran them, and never get the service-account secrets. It cannot fail the
@@ -407,6 +413,7 @@ jobs:
     with:
       head_sha: ${{ needs.resolve-context.outputs.head_sha }}
       head_repo: ${{ needs.resolve-context.outputs.head_repo }}
+      browserstack_terminal: ${{ needs.browserstack-journey-results.result == 'skipped' || needs.browserstack-journey-results.outputs.browserstack-journey-build-terminal == 'true' }}
     secrets:
       SVCACCT_ID: ${{ secrets.SVCACCT_ID }}
       SVCACCT_JWK: ${{ secrets.SVCACCT_JWK }}

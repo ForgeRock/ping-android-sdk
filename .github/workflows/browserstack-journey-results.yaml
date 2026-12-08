@@ -14,6 +14,13 @@ on:
         description: BrowserStack Build ID
         type: string
         required: true
+    outputs:
+      browserstack-journey-build-terminal:
+        description: >-
+          "true" only if the build was OBSERVED in a terminal state (passed, failed, error,
+          timed out, skipped), whatever the test outcome. Empty when polling gave up or
+          failed first, i.e. when device tests may still be running.
+        value: ${{ jobs.browserstack-journey-results.outputs.terminal }}
     secrets:
       BROWSERSTACK_USERNAME:
         description: BrowserStack Username
@@ -31,6 +38,8 @@ permissions:
 jobs:
   browserstack-journey-results:
     runs-on: ubuntu-latest
+    outputs:
+      terminal: ${{ steps.wait_browserstack.outputs.terminal }}
     steps:
       - name: "Workflow inputs:"
         run: echo "Build ID - ${{ inputs.browserstack-journey-build-id }}"
@@ -63,6 +72,10 @@ jobs:
               echo "$RESPONSE" > browserstack-journey-build-result.json
               echo "BROWSERSTACK_JOURNEY_BUILD_RESULT=$RESPONSE" >> $GITHUB_ENV
               echo "BROWSERSTACK_JOURNEY_BUILD_STATUS=$STATUS" >> $GITHUB_ENV
+              # Read by ci.yaml's e2e-user-cleanup: only a build seen in a terminal state is
+              # safe to clean up after. Set here, not at the end of the job, so it survives
+              # a later failing step (tests failed != build still running).
+              echo "terminal=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
 

@@ -486,7 +486,6 @@ const DELETE_CONCURRENCY = 8;
 // A systemic problem (missing scope, tenant outage) would otherwise burn through the whole
 // backlog failing one by one; stop after this many failures.
 const MAX_FAILURES = 25;
-const LISTED_PER_RUN = 100;
 
 // Delete well-formed, aged, disposable users matching the options. Returns the stats.
 export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } = {}) {
@@ -520,7 +519,7 @@ export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } =
       stats[reason] += 1;
     } else {
       // Overridden users need not follow the convention, so there may be no embedded time.
-      candidates.push({ id: user._id, name: user.userName, createdAtMs: parseUserName(user.userName)?.createdAtMs ?? 0 });
+      candidates.push({ id: user._id, name: user.userName, mail: user.mail, createdAtMs: parseUserName(user.userName)?.createdAtMs ?? 0 });
     }
   }
   candidates.sort((a, b) => a.createdAtMs - b.createdAtMs); // oldest first
@@ -532,10 +531,13 @@ export async function sweep(ctx, options, { nowMs = Date.now(), retryDelayMs } =
   }
 
   if (options.dryRun) {
-    candidates.slice(0, LISTED_PER_RUN).forEach((c) => log(`[dry-run] would delete ${c.name}`));
-    if (candidates.length > LISTED_PER_RUN) {
-      log(`[dry-run] ... and ${candidates.length - LISTED_PER_RUN} more`);
-    }
+    // List EVERY user the live run would delete (the list is already capped by maxDeletes):
+    // with the guards overridden, this list is the only review the operator gets, so it must
+    // not be a sample. Each line starts with the log prefix, so a user name or mail can never
+    // be read as a workflow command.
+    console.error(`::group::[dry-run] ${candidates.length} user(s) would be deleted`);
+    candidates.forEach((c) => log(`[dry-run] would delete ${c.name} <${c.mail ?? ''}>`));
+    console.error('::endgroup::');
     return stats;
   }
 

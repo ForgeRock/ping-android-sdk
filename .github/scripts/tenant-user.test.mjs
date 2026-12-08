@@ -11,7 +11,7 @@
 
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 
 import {
   buildQueryFilter,
@@ -435,6 +435,38 @@ describe('sweep against a fake IDM', () => {
     assert.equal(stats.deleted, 0);
     assert.deepEqual(deleted, []);
     assert.ok(store.has('a'));
+  });
+
+  test('dry run lists EVERY candidate with its mail, not a sample', async () => {
+    const total = 250; // well past the old 100-line preview
+    for (let i = 0; i < total; i += 1) addUser(`u${i}`, old('journey', i));
+    const lines = [];
+    const spy = mock.method(console, 'error', (line) => lines.push(String(line)));
+    let stats;
+    try {
+      stats = await sweep(ctx, options(['--dry-run']), { nowMs: NOW, retryDelayMs: 0 });
+    } finally {
+      spy.mock.restore();
+    }
+    const listed = lines.filter((l) => l.includes('[dry-run] would delete'));
+    assert.equal(stats.candidates, total);
+    assert.equal(listed.length, total);
+    assert.equal(new Set(listed).size, total);
+    assert.ok(listed.every((l) => l.includes('@example.invalid>')), 'each line shows the mail');
+    assert.ok(!lines.some((l) => l.includes('more')), 'no truncation marker');
+    assert.deepEqual(deleted, []);
+  });
+
+  test('dry run lists exactly what a capped live run would delete', async () => {
+    for (let i = 0; i < 5; i += 1) addUser(`u${i}`, old('journey', i));
+    const lines = [];
+    const spy = mock.method(console, 'error', (line) => lines.push(String(line)));
+    try {
+      await sweep(ctx, options(['--dry-run', '--max-deletes', '3']), { nowMs: NOW, retryDelayMs: 0 });
+    } finally {
+      spy.mock.restore();
+    }
+    assert.equal(lines.filter((l) => l.includes('[dry-run] would delete')).length, 3);
   });
 
   test('the cap deletes the oldest first and defers the rest', async () => {

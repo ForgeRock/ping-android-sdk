@@ -24,6 +24,14 @@ name: E2E user cleanup
 # mail ends in @example.invalid. Age is irrelevant: the run is over. It refuses to run
 # without a numeric run id, so the shared `local` tag of developer machines is never cleaned.
 #
+# ONLY AFTER THE BROWSERSTACK BUILD IS CONFIRMED TERMINAL: the BrowserStack journey tests
+# register users from remote devices, and the results job can give up while the build is
+# still running (its polling step dies on a single failed curl/jq, or times out). Deleting
+# the run's users then would pull them out from under live tests, and users created
+# afterwards would leak anyway. ci.yaml therefore passes `browserstack_terminal`, true only
+# when the build was observed in a terminal state (or never started). Otherwise this job
+# skips, with a warning, and leaves the users to the daily sweep.
+#
 # IT NEVER REPLACES THE TEST RESULT: tenant-user.mjs turns every problem into a warning
 # and exits 0, and the job is continue-on-error, so a broken cleanup cannot turn a green
 # run red. Runs that were cancelled never reach it; the daily sweep covers those.
@@ -40,6 +48,12 @@ on:
       head_repo:
         description: Head repository to check out
         type: string
+      browserstack_terminal:
+        description: >-
+          True only if no BrowserStack build of this run can still be running (its results job
+          saw a terminal state, or the build never started). When false, cleanup is skipped.
+        type: boolean
+        default: false
     secrets:
       SVCACCT_ID:
         description: AIC service account UUID used to mint a token
@@ -66,9 +80,17 @@ jobs:
     continue-on-error: true
 
     steps:
+      - name: Skip cleanup (BrowserStack build not confirmed terminal)
+        if: ${{ !inputs.browserstack_terminal }}
+        run: >-
+          echo "::warning::e2e user cleanup skipped: the BrowserStack journey build was not
+          confirmed finished, so deleting this run's users could break tests that are still
+          running. The scheduled sweep will remove them."
+
       # The head checkout, like the push e2e job: the PR's own script matches the naming
       # grammar compiled into the PR's own test APKs.
       - name: Clone the repository (scripts only)
+        if: ${{ inputs.browserstack_terminal }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.head_sha || github.event.pull_request.head.sha }}
@@ -77,11 +99,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
+        if: ${{ inputs.browserstack_terminal }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (major bump from v4)
         with:
           node-version: '20'
 
       - name: Delete this run's e2e users
+        if: ${{ inputs.browserstack_terminal }}
         env:
           SVCACCT_ID: ${{ secrets.SVCACCT_ID }}
           SVCACCT_JWK: ${{ secrets.SVCACCT_JWK }}
