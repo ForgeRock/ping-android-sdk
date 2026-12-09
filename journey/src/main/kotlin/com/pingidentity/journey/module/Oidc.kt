@@ -142,9 +142,12 @@ private fun effectiveHttpsPort(uri: Uri): Int? {
         return null
     }
     val port = runCatching { uri.port }.getOrNull() ?: return null
-    return when {
-        port == -1 -> 443
-        port in 1..65535 -> port
+    // Uri.port returns -1 both when the port is absent and when an explicit port cannot be parsed.
+    val hostAndPort = uri.encodedAuthority.orEmpty().substringAfterLast('@')
+    val hasExplicitPort = hostAndPort.lastIndexOf(':') > hostAndPort.lastIndexOf(']')
+    return when (port) {
+        -1 -> if (hasExplicitPort) null else 443
+        in 1..65535 -> port
         else -> null
     }
 }

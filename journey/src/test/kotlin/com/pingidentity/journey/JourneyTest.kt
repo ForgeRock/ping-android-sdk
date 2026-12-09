@@ -1192,7 +1192,8 @@ class JourneyTest {
     fun `Journey rejects mismatched or malformed device approval ports`() = runTest {
         listOf(
             "https://localhost:8443/deviceFlow?user_code=WDJB-MJHT",
-            "https://localhost:invalid/deviceFlow?user_code=WDJB-MJHT"
+            "https://localhost:invalid/deviceFlow?user_code=WDJB-MJHT",
+            "https://localhost:2147483648/deviceFlow?user_code=WDJB-MJHT"
         ).forEach { verificationUri ->
             val node = completeInjectedDeviceApproval(approvalJourney(), verificationUri.toUri())
             assertDeviceApprovalRejected(node)
@@ -1210,7 +1211,8 @@ class JourneyTest {
             "localhost/am",
             "http://localhost/am",
             "https:///am",
-            "https://localhost:invalid/am"
+            "https://localhost:invalid/am",
+            "https://localhost:2147483648/am"
         ).forEach { serverUrl ->
             assertNotNull(
                 approvalUriRejection(approvalUri, serverUrl),

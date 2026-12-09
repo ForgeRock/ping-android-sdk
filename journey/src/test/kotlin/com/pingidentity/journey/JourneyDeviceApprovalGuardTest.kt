@@ -120,7 +120,8 @@ class JourneyDeviceApprovalGuardTest {
     fun `named start rejects HTTP and mismatched approval ports before any request`() = runTest {
         listOf(
             "http://localhost/deviceFlow?user_code=WDJB-MJHT",
-            "https://localhost:8443/deviceFlow?user_code=WDJB-MJHT"
+            "https://localhost:8443/deviceFlow?user_code=WDJB-MJHT",
+            "https://localhost:2147483648/deviceFlow?user_code=WDJB-MJHT"
         ).forEach { approvalUri ->
             val sessionStorage = MemoryStorage<SSOToken>()
             val journey = approvalJourney(sessionStorage = sessionStorage)
@@ -144,7 +145,8 @@ class JourneyDeviceApprovalGuardTest {
             "localhost/am",
             "http://localhost/am",
             "https:///am",
-            "https://localhost:invalid/am"
+            "https://localhost:invalid/am",
+            "https://localhost:2147483648/am"
         ).forEach { serverUrl ->
             val sessionStorage = MemoryStorage<SSOToken>()
             val journey = approvalJourney(serverUrl = serverUrl, sessionStorage = sessionStorage)
