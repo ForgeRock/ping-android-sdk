@@ -150,7 +150,7 @@ textCollector.type //To access the type attribute
 textCollector.required //To access the required attribute
 textCollector.validation //To access the validation attribute
 
-textCollector.validate() //To validate the field's input value using both required and regex constraints.
+textCollector.validate() //To validate the field's input value using both required and regex constraints (the regex is matched anywhere in the value).
 textCollector.value = "My First Name" //To set the value
 ```
 
@@ -244,14 +244,14 @@ For example, to validate the `TextCollector` input value, you can use the follow
 val result: List<ValidationError> = textCollector.validate()
 ```
 
-| ValidationError | Description                                                                                                                                                                                               |
-|-----------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| InvalidLength   | Indicates that the password length is outside the valid range. The InvalidLength error includes the required minimum and maximum lengths.                                                                 |
-| UniqueCharacter | Indicates that the number of unique characters is less than the required minUniqueCharacters specified in the the policy. The UniqueCharacter error contains the required minimum unique character count. |
-| MaxRepeat       | Indicates that the maxRepeatedCharacters policy requirement is not met. The MaxRepeat error specifies the maximum allowed repetitions of a character.                                                     |
-| MinCharacters   | Indicates that the minCharacters password policy requirement is not met.                                                                                                                                  |
-| Required        | Indicates that the input value has not been supplied, but is required.                                                                                                                                    |
-| Regex           | Indicates that the input value does not match the required pattern. The Regex error contains the required regular expression.                                                                             |
+| ValidationError     | Description                                                                                                                                                                                                                                                                                                                                                                                                                |
+|---------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| InvalidLength       | Indicates that the password length is outside the valid range. The InvalidLength error includes the required minimum and maximum lengths.                                                                                                                                                                                                                                                                                  |
+| UniqueCharacter     | Indicates that the number of unique characters is less than the required minUniqueCharacters specified in the the policy. The UniqueCharacter error contains the required minimum unique character count.                                                                                                                                                                                                                  |
+| MaxRepeat           | Indicates that the maxRepeatedCharacters policy requirement is not met. The MaxRepeat error specifies the maximum allowed repetitions of a character.                                                                                                                                                                                                                                                                      |
+| MinCharacters       | Indicates that the minCharacters password policy requirement is not met.                                                                                                                                                                                                                                                                                                                                                   |
+| Required            | Indicates that the input value has not been supplied, but is required.                                                                                                                                                                                                                                                                                                                                                     |
+| Regex               | Indicates that the input value does not match the required pattern. The pattern is evaluated as an unanchored search: a value passes if any substring matches, and `^...$` anchors it to the whole value. On Android, `^[0-9]+$` accepts `"123\n"` because the Java `$` anchor also matches before a final newline; JavaScript rejects it. The Regex error contains the errorMessage from the validation object.           |
 
 ### Error Handling
 
