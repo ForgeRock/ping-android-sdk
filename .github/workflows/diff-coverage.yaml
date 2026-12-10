@@ -21,8 +21,10 @@ name: Diff Coverage
 #   fork PR does not run fork-controlled scripts. Settings (base branch, source roots, threshold)
 #   come from the head's pyproject.toml, which is part of the diff under review.
 # - INFORMATIONAL until the repository variable DIFF_COVERAGE_ENFORCE is "true": a result below
-#   the threshold is reported (step summary, warning) but the check stays green. Making the check
-#   merge-blocking additionally needs it as a required status check in the branch ruleset.
+#   the threshold is reported (step summary, warning) but the check stays green. Only that case
+#   is forgiven: if the check cannot run at all (missing reports, no merge base, bad source
+#   roots, ...) the job fails in either mode. Making the check merge-blocking additionally needs
+#   it as a required status check in the branch ruleset.
 
 on:
   workflow_call:
@@ -54,8 +56,6 @@ jobs:
     name: Coverage of changed lines
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Informational mode: the diff-cover step may fail (below threshold) without failing the job.
-    continue-on-error: ${{ !inputs.enforce }}
 
     steps:
       - name: Checkout trusted scripts
@@ -92,18 +92,25 @@ jobs:
       - name: Install diff-cover
         run: python -m pip install --disable-pip-version-check -r trusted/.github/diff-cover/requirements.txt
 
+      # Exit codes of diff-coverage.sh: 0 = ok, 1 = below the threshold (or a changed module has no
+      # coverage report), 2 = the check could not run (tool, base ref, source roots, ...).
+      # Informational mode only forgives 1; a check that could not run always fails the job, so a
+      # broken setup can never look like a pass.
       - name: Check coverage of the changed lines
         id: diff_cover
         working-directory: head
         env:
           BASE_SHA: ${{ inputs.base_sha }}
           BASE_REPO: ${{ inputs.base_repo }}
-        run: bash "$GITHUB_WORKSPACE/trusted/diff-coverage.sh" --ci --report-dir "$RUNNER_TEMP/diff-coverage"
-
-      - name: Warn when below the threshold (informational mode)
-        if: always() && steps.diff_cover.outcome == 'failure' && !inputs.enforce
+          ENFORCE: ${{ inputs.enforce }}
         run: |
-          echo "::warning title=Diff coverage::Coverage of the changed lines is below the threshold or could not be measured. Informational only - set the repository variable DIFF_COVERAGE_ENFORCE to true to make this check fail."
+          rc=0
+          bash "$GITHUB_WORKSPACE/trusted/diff-coverage.sh" --ci --report-dir "$RUNNER_TEMP/diff-coverage" || rc=$?
+          if [ "$rc" -eq 1 ] && [ "$ENFORCE" != "true" ]; then
+            echo "::warning title=Diff coverage::Coverage of the changed lines is below the threshold. Informational only - set the repository variable DIFF_COVERAGE_ENFORCE to true to make this check fail."
+            exit 0
+          fi
+          exit "$rc"
 
       - name: Publish summary
         if: always()
