@@ -1239,6 +1239,16 @@ class JourneyTest {
     }
 
     @Test
+    fun `Journey accepts empty HTTPS port as default`() = runTest {
+        val node = completeDeviceApproval(
+            approvalJourney(),
+            "https://localhost:/deviceFlow?user_code=WDJB-MJHT".toUri()
+        )
+
+        assertTrue(node is SuccessNode)
+    }
+
+    @Test
     fun `Journey accepts explicitly matching non-default HTTPS ports`() = runTest {
         val node = completeDeviceApproval(
             approvalJourney(serverUrl = "https://localhost:8443/am"),

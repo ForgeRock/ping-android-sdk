@@ -144,9 +144,12 @@ private fun effectiveHttpsPort(uri: Uri): Int? {
     val port = runCatching { uri.port }.getOrNull() ?: return null
     // Uri.port returns -1 both when the port is absent and when an explicit port cannot be parsed.
     val hostAndPort = uri.encodedAuthority.orEmpty().substringAfterLast('@')
-    val hasExplicitPort = hostAndPort.lastIndexOf(':') > hostAndPort.lastIndexOf(']')
+    // The bracket check prevents colons inside an IPv6 host being treated as a port separator.
+    val portSeparator = hostAndPort.lastIndexOf(':')
+    val hasNonEmptyPortText = portSeparator > hostAndPort.lastIndexOf(']') &&
+        portSeparator < hostAndPort.lastIndex
     return when (port) {
-        -1 -> if (hasExplicitPort) null else 443
+        -1 -> if (hasNonEmptyPortText) null else 443
         in 1..65535 -> port
         else -> null
     }
