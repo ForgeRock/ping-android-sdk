@@ -95,6 +95,26 @@ jobs:
           name: unit-tests-report
           path: '**/build/reports/tests/testDebugUnitTest/**'
 
+      # Hand the per-module unit-test coverage reports to the "Diff Coverage" job (SDKS-5548).
+      # `cp --parents` keeps <module>/build/coverage-report/..., which that job needs to map a
+      # report back to its module.
+      - name: Collect unit-test coverage reports
+        if: success()
+        run: |
+          mkdir -p "$RUNNER_TEMP/unit-coverage"
+          find . -path '*/build/coverage-report/testDebugUnitTest-test-coverage.xml' -not -path './.git/*' -print0 \
+            | xargs -0 -I{} cp --parents {} "$RUNNER_TEMP/unit-coverage/"
+          echo "Collected $(find "$RUNNER_TEMP/unit-coverage" -name '*.xml' | wc -l) coverage reports"
+
+      - name: Upload unit-test coverage reports
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-coverage-reports
+          path: ${{ runner.temp }}/unit-coverage
+          retention-days: 1
+          if-no-files-found: error
+
       # Collect all coverage report files
       - name: Find all coverage report files from all modules
         run: |

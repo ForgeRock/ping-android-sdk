@@ -1,0 +1,135 @@
+#
+# Copyright (c) 2026 Ping Identity Corporation. All rights reserved.
+#
+# This software may be modified and distributed under the terms
+# of the MIT license. See the LICENSE file for details.
+#
+
+name: Diff Coverage
+
+# Coverage of the lines a pull request CHANGES (SDKS-5548, Ping's Unified Code Coverage
+# initiative PLAT-68). Whole-tree coverage moves slowly and hides untested changes; this answers
+# "did the unit tests execute the lines this PR touched?" with diff-cover on the JaCoCo reports
+# that build-and-test already produced. Run the same check locally with ./diff-coverage.sh.
+#
+# - Reports come from the build-and-test job (artifact `unit-coverage-reports`): unit-test
+#   coverage only. Lines exercised solely by instrumented tests count as uncovered here.
+# - The base of the diff is the PR's base SHA (resolve-context), also for fork PRs.
+# - The head is checked out with full history: a three-dot diff needs the merge base, and a
+#   shallow checkout fails with "no merge base".
+# - The script comes from a separate checkout, like copyright-check.yml, so a /run-ci against a
+#   fork PR does not run fork-controlled scripts. Settings (base branch, source roots, threshold)
+#   come from the head's pyproject.toml, which is part of the diff under review.
+# - INFORMATIONAL until the repository variable DIFF_COVERAGE_ENFORCE is "true": a result below
+#   the threshold is reported (step summary, warning) but the check stays green. Making the check
+#   merge-blocking additionally needs it as a required status check in the branch ruleset.
+
+on:
+  workflow_call:
+    inputs:
+      head_sha:
+        description: Head commit SHA to measure
+        type: string
+        required: true
+      head_repo:
+        description: Head repository to measure
+        type: string
+        required: true
+      base_sha:
+        description: Commit to diff against (PR base SHA)
+        type: string
+      base_repo:
+        description: Repository to fetch base_sha from when missing in the head repository
+        type: string
+      enforce:
+        description: Fail the check when coverage is below the threshold in pyproject.toml
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  diff-coverage:
+    name: Coverage of changed lines
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Informational mode: the diff-cover step may fail (below threshold) without failing the job.
+    continue-on-error: ${{ !inputs.enforce }}
+
+    steps:
+      - name: Checkout trusted scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          sparse-checkout: |
+            /diff-coverage.sh
+            /.github/diff-cover/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Checkout head (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head_sha }}
+          repository: ${{ inputs.head_repo }}
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Lands as head/<module>/build/coverage-report/testDebugUnitTest-test-coverage.xml
+      - name: Download unit-test coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unit-coverage-reports
+          path: head
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install diff-cover
+        run: python -m pip install --disable-pip-version-check -r trusted/.github/diff-cover/requirements.txt
+
+      - name: Check coverage of the changed lines
+        id: diff_cover
+        working-directory: head
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+          BASE_REPO: ${{ inputs.base_repo }}
+        run: bash "$GITHUB_WORKSPACE/trusted/diff-coverage.sh" --ci --report-dir "$RUNNER_TEMP/diff-coverage"
+
+      - name: Warn when below the threshold (informational mode)
+        if: always() && steps.diff_cover.outcome == 'failure' && !inputs.enforce
+        run: |
+          echo "::warning title=Diff coverage::Coverage of the changed lines is below the threshold or could not be measured. Informational only - set the repository variable DIFF_COVERAGE_ENFORCE to true to make this check fail."
+
+      - name: Publish summary
+        if: always()
+        env:
+          ENFORCE: ${{ inputs.enforce }}
+        run: |
+          {
+            echo "## Diff coverage (changed lines, unit tests)"
+            if [ "$ENFORCE" = "true" ]; then
+              echo "_Enforcing: the check fails below the threshold in \`pyproject.toml\`._"
+            else
+              echo "_Informational: a result below the threshold is reported but does not fail the check._"
+            fi
+            echo
+            if [ -f "$RUNNER_TEMP/diff-coverage/diff-coverage.md" ]; then
+              cat "$RUNNER_TEMP/diff-coverage/diff-coverage.md"
+            else
+              echo "No report was produced; see the log of the \"Check coverage of the changed lines\" step."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload diff coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diff-coverage-report
+          path: ${{ runner.temp }}/diff-coverage
+          retention-days: 7
+          if-no-files-found: ignore

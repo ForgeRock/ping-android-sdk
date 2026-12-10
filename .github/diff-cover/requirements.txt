@@ -1,0 +1,3 @@
+# Pinned so the output format and exit codes stay stable (SDKS-5548).
+# Used by .github/workflows/diff-coverage.yaml; for local use see ./diff-coverage.sh.
+diff-cover==10.6.0

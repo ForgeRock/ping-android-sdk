@@ -185,6 +185,24 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       CLOUDSMITH_TOKEN_RECOGNIZE: ${{ secrets.CLOUDSMITH_TOKEN_RECOGNIZE }}
 
+  # Coverage of the lines the PR changes (SDKS-5548 / PLAT-68), from the unit-test JaCoCo reports
+  # of build-and-test. Not for pushes (no PR to measure) nor /run-push-e2e. Informational until the
+  # repository variable DIFF_COVERAGE_ENFORCE is 'true'; needs no secrets, so fork PRs get it too.
+  # Locally: ./diff-coverage.sh. See diff-coverage.yaml.
+  diff-coverage:
+    name: Diff coverage
+    if: github.event_name != 'push' && needs.resolve-context.outputs.push_e2e_comment != 'true'
+    needs:
+      - resolve-context
+      - build-and-test
+    uses: ./.github/workflows/diff-coverage.yaml
+    with:
+      head_sha: ${{ needs.resolve-context.outputs.head_sha }}
+      head_repo: ${{ needs.resolve-context.outputs.head_repo }}
+      base_sha: ${{ needs.resolve-context.outputs.base_sha }}
+      base_repo: ${{ needs.resolve-context.outputs.base_repo }}
+      enforce: ${{ vars.DIFF_COVERAGE_ENFORCE == 'true' }}
+
   # Run integration tests on emulators
   integration-tests:
     name: Integration tests
@@ -441,6 +459,7 @@ jobs:
       - resolve-context
       - copyright-check
       - build-and-test
+      - diff-coverage
       - integration-tests
       - push-aic-integration-tests
       - browserstack-oath-results
@@ -458,6 +477,7 @@ jobs:
             const results = [
               '${{ needs.copyright-check.result }}',
               '${{ needs.build-and-test.result }}',
+              '${{ needs.diff-coverage.result }}',
               '${{ needs.integration-tests.result }}',
               '${{ needs.push-aic-integration-tests.result }}',
               '${{ needs.browserstack-oath-results.result }}',
