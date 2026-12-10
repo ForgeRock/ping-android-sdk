@@ -86,6 +86,20 @@ configurations.all {
         force(libs.play.services.basement)
         force(libs.play.services.tasks)
         force(libs.play.services.base)
+
+        // The unreleased :restore-credential project compiles against the local foundation
+        // modules, which are also pulled in transitively as released Maven artifacts by the
+        // dependencies below. Resolve them to the local projects so each namespace/class is
+        // supplied exactly once.
+        dependencySubstitution {
+            substitute(module("com.pingidentity.sdks:android")).using(project(":foundation:android"))
+            substitute(module("com.pingidentity.sdks:journey-plugin")).using(project(":foundation:journey-plugin"))
+            substitute(module("com.pingidentity.sdks:logger")).using(project(":foundation:logger"))
+            substitute(module("com.pingidentity.sdks:network")).using(project(":foundation:network"))
+            substitute(module("com.pingidentity.sdks:orchestrate")).using(project(":foundation:orchestrate"))
+            substitute(module("com.pingidentity.sdks:storage")).using(project(":foundation:storage"))
+            substitute(module("com.pingidentity.sdks:utils")).using(project(":foundation:utils"))
+        }
     }
 }
 
@@ -115,6 +129,8 @@ dependencies {
     implementation("com.pingidentity.sdks:binding-ui:$sdkVersion")
     implementation("com.pingidentity.sdks:binding-migration:$sdkVersion")
     implementation("com.pingidentity.sdks:fido:$sdkVersion")
+    // Restore Credential is not yet released to Maven Central; build from local source.
+    implementation(projects.restoreCredential)
     implementation("com.pingidentity.sdks:oath:$sdkVersion")
     implementation("com.pingidentity.sdks:push:$sdkVersion")
     implementation("com.pingidentity.sdks:auth-migration:$sdkVersion")

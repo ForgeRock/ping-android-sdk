@@ -1,5 +1,6 @@
 /*
- * Copyright (c) 2026 Ping Identity Corporation. All rights reserved.
+ * Copyright (c) 2026 - 2026 Ping Identity Corporation. All rights reserved.
+ *
  * This software may be modified and distributed under the terms
  * of the MIT license. See the LICENSE file for details.
  */
@@ -13,6 +14,8 @@ import com.pingidentity.logger.Logger
 import com.pingidentity.logger.STANDARD
 import com.pingidentity.mfa.oath.OathClient
 import com.pingidentity.mfa.push.PushClient
+import com.pingidentity.pingonemfa.commons.Geo
+import com.pingidentity.pingonemfa.commons.PingOneMFA
 import com.pingidentity.samples.pingsampleapp.authenticator.data.AuthenticatorViewModel
 import com.pingidentity.samples.pingsampleapp.authenticator.data.DiagnosticLogger
 import com.pingidentity.samples.pingsampleapp.authenticator.data.UserPreferences
@@ -22,13 +25,10 @@ import com.pingidentity.samples.pingsampleapp.authenticator.managers.OathManager
 import com.pingidentity.samples.pingsampleapp.authenticator.managers.PushManager
 import com.pingidentity.samples.pingsampleapp.authenticator.managers.TestAccountFactory
 import com.pingidentity.samples.pingsampleapp.config.initConfigs
-import com.pingidentity.pingonemfa.commons.Geo
-import com.pingidentity.pingonemfa.commons.PingOneMFA
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -142,7 +142,7 @@ class PingSampleApplication : Application() {
 
         } catch (e: Exception) {
             diagnosticLogger.e("Failed to initialize SDK clients", e)
-            throw e
+            Logger.logger.e("Failed to initialize SDK clients", e)
         }
     }
 
@@ -225,7 +225,7 @@ class PingSampleApplication : Application() {
             diagnosticLogger.i("PingSampleApplication: Managers initialized")
         } catch (e: Exception) {
             diagnosticLogger.e("Failed to initialize managers", e)
-            throw e
+            Logger.logger.e("Failed to initialize managers", e)
         }
     }
 
@@ -261,7 +261,7 @@ class PingSampleApplication : Application() {
             diagnosticLogger.i("PingSampleApplication: SDK initialization complete")
         } catch (e: Exception) {
             diagnosticLogger.e("Failed to initialize ViewModel", e)
-            throw e
+            Logger.logger.e("Failed to initialize ViewModel", e)
         }
     }
 

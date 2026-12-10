@@ -23,6 +23,8 @@ private const val PING_ONE_PROTECT_INITIALIZE_CALLBACK = "PingOneProtectInitiali
 private const val PING_ONE_PROTECT_EVALUATION_CALLBACK = "PingOneProtectEvaluationCallback"
 private const val FIDO_REGISTRATION_CALLBACK = "FidoRegistrationCallback"
 private const val FIDO_AUTHENTICATION_CALLBACK = "FidoAuthenticationCallback"
+private const val RESTORE_CREDENTIAL_REGISTRATION_CALLBACK = "RestoreCredentialRegistrationCallback"
+private const val RESTORE_CREDENTIAL_AUTHENTICATION_CALLBACK = "RestoreCredentialAuthenticationCallback"
 
 private const val ACTION = "_action"
 private const val TYPE = "_type"
@@ -36,6 +38,10 @@ private const val PROTECT_INITIALIZE = "protect_initialize"
 private const val PROTECT_RISK_EVALUATION = "protect_risk_evaluation"
 private const val ALLOW_CREDENTIALS = "allowCredentials"
 private const val _ALLOW_CREDENTIALS = "_allowCredentials"
+private const val CREDENTIAL_INTENT = "credentialIntent"
+private const val RESTORE_CREDENTIAL_INTENT = "RESTORE_CREDENTIAL"
+private const val RESTORE_CREDENTIAL_REGISTRATION = "android_restore_credentials_registration"
+private const val RESTORE_CREDENTIAL_SIGN_IN = "android_restore_credentials_sign_in"
 
 /**
  * A callback for providing metadata.
@@ -82,6 +88,22 @@ class MetadataCallback : AbstractCallback(), JourneyAware {
                 }
             }
 
+            isRestoreCredentialRegistration() ->
+                return callbacks()[RESTORE_CREDENTIAL_REGISTRATION_CALLBACK]?.let {
+                    inject(journey, jsonObject, it)
+                } ?: run {
+                    logger.w("Callback not found for $RESTORE_CREDENTIAL_REGISTRATION_CALLBACK")
+                    this
+                }
+
+            isRestoreCredentialAuthentication() ->
+                return callbacks()[RESTORE_CREDENTIAL_AUTHENTICATION_CALLBACK]?.let {
+                    inject(journey, jsonObject, it)
+                } ?: run {
+                    logger.w("Callback not found for $RESTORE_CREDENTIAL_AUTHENTICATION_CALLBACK")
+                    this
+                }
+
             isFidoRegistration() -> return callbacks()[FIDO_REGISTRATION_CALLBACK]?.let {
                 inject(journey, jsonObject, it)
             } ?: run {
@@ -108,6 +130,14 @@ class MetadataCallback : AbstractCallback(), JourneyAware {
             it.init(jsonObject)
         }
     }
+
+    private fun isRestoreCredentialRegistration(): Boolean =
+        value[ACTION]?.jsonPrimitive?.contentOrNull == RESTORE_CREDENTIAL_REGISTRATION &&
+            value[CREDENTIAL_INTENT]?.jsonPrimitive?.contentOrNull == RESTORE_CREDENTIAL_INTENT
+
+    private fun isRestoreCredentialAuthentication(): Boolean =
+        value[ACTION]?.jsonPrimitive?.contentOrNull == RESTORE_CREDENTIAL_SIGN_IN &&
+            value[CREDENTIAL_INTENT]?.jsonPrimitive?.contentOrNull == RESTORE_CREDENTIAL_INTENT
 
     private fun isFidoRegistration(): Boolean {
         // _action is provided AM version >= AM 7.1

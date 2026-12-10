@@ -57,6 +57,8 @@ import com.pingidentity.orchestrate.ContinueNode
 import com.pingidentity.protect.journey.PingOneProtectEvaluationCallback
 import com.pingidentity.protect.journey.PingOneProtectInitializeCallback
 import com.pingidentity.recaptcha.enterprise.ReCaptchaEnterpriseCallback
+import com.pingidentity.restore.credential.journey.RestoreCredentialAuthenticationCallback
+import com.pingidentity.restore.credential.journey.RestoreCredentialRegistrationCallback
 
 @Composable
 fun JourneyContinueNode(
@@ -182,6 +184,16 @@ fun JourneyContinueNode(
                             .filterIsInstance<NameCallback>()
                             .any { name -> name.autocompleteValues.contains("webauthn") }
                     )
+                    showNext = false
+                }
+
+                is RestoreCredentialRegistrationCallback -> {
+                    RestoreCredentialRegistration(it, onNext)
+                    showNext = false
+                }
+
+                is RestoreCredentialAuthenticationCallback -> {
+                    RestoreCredentialAuthentication(it, onNext)
                     showNext = false
                 }
 
