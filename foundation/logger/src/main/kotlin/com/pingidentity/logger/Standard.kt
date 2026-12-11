@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 - 2025 Ping Identity Corporation. All rights reserved.
+ * Copyright (c) 2024 - 2026 Ping Identity Corporation. All rights reserved.
  *
  * This software may be modified and distributed under the terms
  * of the MIT license. See the LICENSE file for details.
@@ -14,6 +14,14 @@ import android.util.Log
  * This class provides methods to log messages using Android's Log utility.
  */
 open class Standard : Logger {
+
+    /** Temporary, to test diff-cover. */
+    fun formatForDiffCover(message: String, level: Int): String {
+        val prefix = if (level > 2) "HIGH" else "LOW"
+        val trimmed = message.trim()
+        return "$prefix: $trimmed"
+    }
+
     /**
      * Logs a debug message using Android's Log utility.
      *
