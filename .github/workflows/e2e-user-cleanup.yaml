@@ -1,0 +1,114 @@
+#
+# Copyright (c) 2026 Ping Identity Corporation. All rights reserved.
+#
+# This software may be modified and distributed under the terms
+# of the MIT license. See the LICENSE file for details.
+#
+
+name: E2E user cleanup
+
+# Layer 1 of the e2e test-user cleanup (SDKS-5506): delete the disposable users that
+# THIS CI run's e2e jobs registered on the shared tenant, as soon as the run is over.
+# Layer 2 (e2e-tenant-user-sweep.yaml, daily) catches whatever this misses.
+#
+# WHY ONE JOB AT THE END OF THE RUN, not a step per test job:
+#   every job of a run stamps its users with the same <run-id>-<attempt> tag, and the
+#   jobs overlap in time (the emulator job runs every module's androidTests while the
+#   BrowserStack journey build is still going). A cleanup step inside one job would
+#   delete users another job is still using. ci.yaml therefore calls this workflow once,
+#   `needs` every job that creates tenant users, so it only starts when they are all done.
+#
+# WHAT IT DELETES: users whose name follows the e2e convention, sdk `android`, carries
+# this run's id (any attempt - attempts of one run never overlap, and a re-run of only
+# the BrowserStack jobs reuses the APK, and so the tag, of the first attempt), and whose
+# mail ends in @example.invalid. Age is irrelevant: the run is over. It refuses to run
+# without a numeric run id, so the shared `local` tag of developer machines is never cleaned.
+#
+# ONLY AFTER THE BROWSERSTACK BUILD IS CONFIRMED TERMINAL: the BrowserStack journey tests
+# register users from remote devices, and the results job can give up while the build is
+# still running (its polling step dies on a single failed curl/jq, or times out). Deleting
+# the run's users then would pull them out from under live tests, and users created
+# afterwards would leak anyway. ci.yaml therefore passes `browserstack_terminal`, true only
+# when the build was observed in a terminal state, or the launch job was skipped (nothing
+# started). A FAILED launch is ambiguous (the build may have started with its id lost), so it
+# skips too. Otherwise this job skips, with a warning, and leaves the users to the daily sweep.
+#
+# IT NEVER REPLACES THE TEST RESULT: tenant-user.mjs turns every problem into a warning
+# and exits 0, and the job is continue-on-error, so a broken cleanup cannot turn a green
+# run red. Runs that were cancelled never reach it; the daily sweep covers those.
+#
+# When a new suite starts creating users on the tenant, add its results job to the
+# `needs` of the calling job in ci.yaml.
+
+on:
+  workflow_call:
+    inputs:
+      head_sha:
+        description: Head commit SHA to check out
+        type: string
+      head_repo:
+        description: Head repository to check out
+        type: string
+      browserstack_terminal:
+        description: >-
+          True only if no BrowserStack build of this run can still be running (its results job
+          saw a terminal state, or the launch job was skipped). When false, cleanup is skipped.
+        type: boolean
+        default: false
+    secrets:
+      SVCACCT_ID:
+        description: AIC service account UUID used to mint a token
+        required: false
+      SVCACCT_JWK:
+        description: Service account private JWK (JSON); only the fr:idm:* scope is requested
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  # The tenant the e2e tests register their users on (the one in E2E_CONFIG) and the
+  # SVCACCT_* service account belongs to. Same fixed values as the daily sweep.
+  AIC_HOST: openam-sdks.forgeblocks.com
+  AIC_REALM: alpha
+
+jobs:
+  cleanup:
+    name: Delete this run's e2e users
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A failure of the cleanup itself (checkout, Node setup, ...) must not fail the run.
+    continue-on-error: true
+
+    steps:
+      - name: Skip cleanup (BrowserStack build not confirmed terminal)
+        if: ${{ !inputs.browserstack_terminal }}
+        run: >-
+          echo "::warning::e2e user cleanup skipped: the BrowserStack journey build was not
+          confirmed finished, so deleting this run's users could break tests that are still
+          running. The scheduled sweep will remove them."
+
+      # The head checkout, like the push e2e job: the PR's own script matches the naming
+      # grammar compiled into the PR's own test APKs.
+      - name: Clone the repository (scripts only)
+        if: ${{ inputs.browserstack_terminal }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head_sha || github.event.pull_request.head.sha }}
+          repository: ${{ inputs.head_repo || github.event.pull_request.head.repo.full_name }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: ${{ inputs.browserstack_terminal }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (major bump from v4)
+        with:
+          node-version: '20'
+
+      - name: Delete this run's e2e users
+        if: ${{ inputs.browserstack_terminal }}
+        env:
+          SVCACCT_ID: ${{ secrets.SVCACCT_ID }}
+          SVCACCT_JWK: ${{ secrets.SVCACCT_JWK }}
+          E2E_SDK: android
+        run: node .github/scripts/tenant-user.mjs cleanup-run

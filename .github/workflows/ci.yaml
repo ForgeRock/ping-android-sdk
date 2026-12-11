@@ -27,7 +27,12 @@ on:
 # queueing behind it (with 3-parallel-limit BrowserStack and 45-min emulator
 # jobs, queue accumulation is the real cost).
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # issue_comment (e.g. /run-ci) has no top-level pull_request — the PR ref is
+  # at issue.pull_request, so fall back to issue.number before github.ref.
+  # Without it, every comment-triggered run collapses into ONE group keyed on
+  # the default-branch ref and new runs cancel in-flight /run-ci executions
+  # across all PRs.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -88,12 +93,20 @@ jobs:
               core.setFailed('Comment must be "/run-ci" or "/run-push-e2e ..." to trigger CI.');
               return;
             }
-            await github.rest.reactions.createForIssueComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              comment_id: context.payload.comment.id,
-              content: 'eyes'
-            });
+            // Cosmetic ack. If the repo's Workflow permissions (or any other reason) leave
+            // GITHUB_TOKEN without `issues: write`, this POST returns 403 — non-fatal:
+            // the rest of /run-ci must still run. E.g. run 48686706779 failed the whole
+            // pipeline because of this single call.
+            try {
+              await github.rest.reactions.createForIssueComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: context.payload.comment.id,
+                content: 'eyes'
+              });
+            } catch (err) {
+              core.warning(`Could not add 👀 reaction: ${err.status ?? ''} ${err.message}. Continuing.`);
+            }
 
       - name: Resolve head SHA and repo
         id: ctx
@@ -370,6 +383,53 @@ jobs:
       SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
     with:
       browserstack-push-build-id: ${{ needs.browserstack-push-run.outputs.browserstack-push-build-id }}
+
+  # Delete the disposable e2e users this run created on the shared tenant (SDKS-5506,
+  # Layer 1). ONE job at the very end, not a step per test job: all jobs of a run share
+  # the same <run-id>-<attempt> tag and overlap in time, so a per-job cleanup would delete
+  # users another job is still using. It needs every job that creates tenant users:
+  #   integration-tests          (emulator: every module's androidTests, incl. journey)
+  #   browserstack-journey-results   (waits for the BrowserStack build to be terminal)
+  #   push-aic-integration-tests (push e2e; also deletes its own user, this is the net)
+  # Add a suite's results job here when it starts creating tenant users. (DaVinci users
+  # live in PingOne, not on this tenant, so they are out of scope.)
+  #
+  # BrowserStack gate: the journey tests run on remote devices, and the results job can end
+  # early (polling dies on one failed curl) while the build is still running. Cleanup then
+  # would delete users under live tests. So `browserstack_terminal` is true only if
+  #   - the results job OBSERVED a terminal build state (also when tests failed), or
+  #   - the LAUNCH job was skipped, i.e. nothing was ever started.
+  # A skipped RESULTS job proves nothing: it is also skipped when the launch job failed after
+  # BrowserStack accepted the build but before the build id was recorded (lost response),
+  # so a failed launch counts as "unknown". Otherwise the job warns and skips; the daily
+  # sweep covers it.
+  #
+  # Runs on pass AND fail, not when the run was cancelled (the daily sweep covers that),
+  # and only if at least one of those jobs ran. Same-repo only, like the jobs it follows:
+  # forks never ran them, and never get the service-account secrets. It cannot fail the
+  # run: tenant-user.mjs only ever warns, and the called job is continue-on-error.
+  e2e-user-cleanup:
+    name: Clean up e2e test users
+    if: >-
+      ${{ !cancelled()
+      && needs.resolve-context.outputs.head_repo == github.repository
+      && (needs.integration-tests.result != 'skipped'
+          || needs.browserstack-journey-results.result != 'skipped'
+          || needs.push-aic-integration-tests.result != 'skipped') }}
+    needs:
+      - resolve-context
+      - integration-tests
+      - browserstack-journey-run
+      - browserstack-journey-results
+      - push-aic-integration-tests
+    uses: ./.github/workflows/e2e-user-cleanup.yaml
+    with:
+      head_sha: ${{ needs.resolve-context.outputs.head_sha }}
+      head_repo: ${{ needs.resolve-context.outputs.head_repo }}
+      browserstack_terminal: ${{ needs.browserstack-journey-run.result == 'skipped' || needs.browserstack-journey-results.outputs.browserstack-journey-build-terminal == 'true' }}
+    secrets:
+      SVCACCT_ID: ${{ secrets.SVCACCT_ID }}
+      SVCACCT_JWK: ${{ secrets.SVCACCT_JWK }}
 
   # Run Mend SCA Scan — skip for fork PRs (Mend credentials unavailable).
   # SECURITY: head_repo == github.repository covers every event path — the old

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Ping Identity Corporation. All rights reserved.
+ * Copyright (c) 2025 - 2026 Ping Identity Corporation. All rights reserved.
  * This software may be modified and distributed under the terms
  * of the MIT license. See the LICENSE file for details.
  */
@@ -20,6 +20,7 @@ import com.pingidentity.journey.module.session
 import com.pingidentity.journey.plugin.callbacks
 import com.pingidentity.journey.start
 import com.pingidentity.journey.user
+import com.pingidentity.journey.utils.E2eUserName
 import com.pingidentity.orchestrate.ContinueNode
 import junit.framework.TestCase.assertTrue
 
@@ -33,10 +34,15 @@ open class BaseDeviceBindingTest : BaseJourneyTest() {
      * Creates a user with randomly generated credentials and completes all required registration steps
      * including username, password, attributes, KBA questions, and terms acceptance.
      *
+     * The user is disposable and follows the universal e2e naming convention
+     * (`e2e-android-journey-<run-id>-<attempt>-<epoch-millis>-<random>`, mail `@example.invalid`),
+     * which is what the CI cleanup and the scheduled tenant-wide sweep delete by. Do not change
+     * the name or mail format without updating `.github/scripts/tenant-user.mjs`.
+     *
      * @return RandomUser containing the generated username and password
      */
     internal suspend fun registerRandomUser(): RandomUser {
-        val randomUser = "user" + System.currentTimeMillis()
+        val randomUser = E2eUserName.create(suite = "journey")
         var node = defaultJourney.start("TEST_USER_REGISTRATION") as ContinueNode
 
         val userNameCallback = node.callbacks.first() as NameCallback
@@ -53,7 +59,7 @@ open class BaseDeviceBindingTest : BaseJourneyTest() {
         val snAttributeCallback = attributeCallbacks[1] as StringAttributeInputCallback
         snAttributeCallback.value = randomUser
         val emailAttributeCallback = attributeCallbacks[2] as StringAttributeInputCallback
-        emailAttributeCallback.value = "$randomUser@example.com"
+        emailAttributeCallback.value = E2eUserName.mail(randomUser)
         node = node.next() as ContinueNode
 
         val firstCallback = node.callbacks.first() as KbaCreateCallback
