@@ -200,7 +200,7 @@ ARGS=(-c "$CONFIG" --compare-branch "$BASE")
 if [ "$COMMITTED_ONLY" -eq 1 ]; then ARGS+=(--ignore-staged --ignore-unstaged); else ARGS+=(--include-untracked); fi
 if [ -n "$REPORT_DIR" ]; then
   mkdir -p "$REPORT_DIR"
-  ARGS+=(--format "markdown:$REPORT_DIR/diff-coverage.md,html:$REPORT_DIR/diff-coverage.html")
+  ARGS+=(--format "markdown:$REPORT_DIR/diff-coverage.md,html:$REPORT_DIR/diff-coverage.html,json:$REPORT_DIR/diff-coverage.json")
 fi
 
 RC=0

@@ -112,25 +112,23 @@ jobs:
           fi
           exit "$rc"
 
+      # Same compact card as build-and-test, rendered from JSON rather than diff-cover's
+      # markdown (which uses top-level headings and duplicates the console log).
       - name: Publish summary
         if: always()
         env:
+          BASE_SHA: ${{ inputs.base_sha }}
           ENFORCE: ${{ inputs.enforce }}
+          CHECK_OUTCOME: ${{ steps.diff_cover.outcome }}
         run: |
-          {
-            echo "## Diff coverage (changed lines, unit tests)"
-            if [ "$ENFORCE" = "true" ]; then
-              echo "_Enforcing: the check fails below the threshold in \`pyproject.toml\`._"
-            else
-              echo "_Informational: a result below the threshold is reported but does not fail the check._"
-            fi
-            echo
-            if [ -f "$RUNNER_TEMP/diff-coverage/diff-coverage.md" ]; then
-              cat "$RUNNER_TEMP/diff-coverage/diff-coverage.md"
-            else
-              echo "No report was produced; see the log of the \"Check coverage of the changed lines\" step."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ENFORCE" = "true" ]; then
+            echo "_Enforcing: the check fails below the threshold in \`pyproject.toml\`._" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "_Informational: a result below the threshold does not fail this check._" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          [ "$CHECK_OUTCOME" = "success" ] && RC=0 || RC=1
+          REPORT_DIR="$RUNNER_TEMP/diff-coverage" RC="$RC" \
+            python3 "$GITHUB_WORKSPACE/trusted/.github/diff-cover/render_summary.py" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload diff coverage report
         if: always()

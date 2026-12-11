@@ -147,24 +147,13 @@ jobs:
           rc=$?
           echo "diff-coverage exit code: $rc"
 
-          {
-            echo "## Diff coverage (changed lines, unit tests)"
-            echo
-            if [ -f "$REPORT_DIR/diff-coverage.md" ]; then
-              # diff-cover's own markdown begins with "# Diff Coverage". It styles nicely next to
-              # the test-reporter card above: title line, summary, per-file table.
-              cat "$REPORT_DIR/diff-coverage.md"
-            else
-              echo "_No measurable changed lines in coverage-enabled modules._"
-            fi
-            echo
-            echo "<details><summary>How this is computed</summary>"
-            echo
-            cat "$REPORT_DIR/run.log"
-            echo
-            echo "Authoritative gate: the separate \"Diff coverage\" job in ci.yaml."
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
+          # Render a compact card from diff-cover's JSON, not its markdown: the latter starts with
+          # `# Diff Coverage` / `## Summary` headings that dwarf the unit-test card next to it,
+          # and the console log repeats that whole report a second time. Same renderer as the
+          # separate gate job.
+          REPORT_DIR="$REPORT_DIR" RC="$rc" BASE_SHA="$BASE_SHA" \
+            python3 .github/diff-cover/render_summary.py >> "$GITHUB_STEP_SUMMARY" \
+            || cat "$REPORT_DIR/run.log" >> "$GITHUB_STEP_SUMMARY"
           exit 0
 
       - name: Upload Android Test Report (HTML)
