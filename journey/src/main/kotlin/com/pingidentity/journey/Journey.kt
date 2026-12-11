@@ -9,6 +9,7 @@ package com.pingidentity.journey
 
 import android.net.Uri
 import android.os.LocaleList
+import com.pingidentity.exception.ApiException
 import com.pingidentity.journey.Constants.ACCEPT_API_VERSION
 import com.pingidentity.journey.Constants.ACCEPT_LANGUAGE
 import com.pingidentity.journey.Constants.AUTH_INDEX_TYPE
@@ -25,8 +26,10 @@ import com.pingidentity.journey.module.NodeTransform
 import com.pingidentity.journey.module.Oidc
 import com.pingidentity.journey.module.RequestUrl
 import com.pingidentity.journey.module.Session
+import com.pingidentity.journey.module.approvalUriRejection
 import com.pingidentity.oidc.JsonConfigKey
 import com.pingidentity.oidc.JsonConfigParser
+import com.pingidentity.oidc.module.VERIFICATION_URI_COMPLETE
 import com.pingidentity.oidc.update
 import com.pingidentity.orchestrate.FailureNode
 import com.pingidentity.orchestrate.Node
@@ -77,17 +80,37 @@ val <T : Any> Setup<T>.journey: Journey
 /**
  * Starts the authentication journey with the specified options.
  *
+ * If [option] supplies a `verificationUriComplete`, it must be an absolute HTTPS URI whose host
+ * and effective port match [JourneyConfig.serverUrl] (host comparison is case-insensitive; an
+ * omitted HTTPS port is 443). [JourneyConfig.serverUrl] must also be a usable absolute HTTPS URL
+ * with a host. Invalid approval input fails closed with no opt-out before initialization,
+ * authentication, state changes, or network traffic. Configure custom approval domains through
+ * [JourneyConfig.serverUrl].
+ *
  * @param journeyName The name of the journey to start.
  * @param option A lambda function to configure additional options for the journey.
- * @return A Node representing the result of the journey start.
+ * @return A Node representing the result of the journey start. Rejected approval input returns a
+ * [FailureNode] whose cause is an [ApiException] with status 400.
  */
 suspend fun Journey.start(journeyName: String, option: Option.() -> Unit = {}): Node {
+    val journeyOption = Option().apply(option)
+    val approvalUri = journeyOption.parameters[VERIFICATION_URI_COMPLETE] as? Uri
+    if (approvalUri != null) {
+        val serverUrl = options.let {
+            if (it.isServerUrlInitialized) it.serverUrl else null
+        }
+        approvalUriRejection(approvalUri, serverUrl)?.let { reason ->
+            config.logger.w("OidcDevice: device approval rejected: $reason")
+            return FailureNode(ApiException(400, reason))
+        }
+    }
+
     return start {
         START_REQUEST to fun Request.() {
             parameter(AUTH_INDEX_TYPE, SERVICE)
             parameter(AUTH_INDEX_VALUE, journeyName)
         }
-        option(this, option)
+        option(this, journeyOption)
     }
 }
 
@@ -181,7 +204,10 @@ suspend fun Journey.start(backchannelUri: Uri, option: Option.() -> Unit = {}): 
 }
 
 private fun option(context: SharedContext, block: Option.() -> Unit = {}) {
-    val option = Option().apply(block)
+    option(context, Option().apply(block))
+}
+
+private fun option(context: SharedContext, option: Option) {
     context.apply {
         FORCE_AUTH to option.forceAuth
         NO_SESSION to option.noSession

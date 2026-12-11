@@ -31,7 +31,6 @@ import com.pingidentity.orchestrate.EmptySession
 import com.pingidentity.orchestrate.Module
 import com.pingidentity.orchestrate.SuccessNode
 
-
 // Defines the OIDC module for handling OpenID Connect (OIDC) flows
 val Oidc =
     Module.of(::OidcClientConfig) {
@@ -56,8 +55,23 @@ val Oidc =
             sharedContext[OIDC_CLIENT] = OidcClient(clone)
         }
 
-        // Defines the behavior when the module successfully completes
+        /*
+         * Revalidate an approval URI before user-code extraction, fallback-session access, or POST.
+         * Named Journey starts perform this check before authentication; direct generic/resumed
+         * inputs rely on this mandatory sink check, which can run after authentication and session
+         * persistence. Rejection throws ApiException(400) without an opt-out.
+         */
         success { success ->
+            val approvalUri = flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE)
+            if (approvalUri != null) {
+                val serverUrl = journey.options.let {
+                    if (it.isServerUrlInitialized) it.serverUrl else null
+                }
+                approvalUriRejection(approvalUri, serverUrl)?.let { reason ->
+                    logger.w("OidcDevice: device approval rejected: $reason")
+                    throw ApiException(400, reason)
+                }
+            }
 
             val successNode = SuccessNode(
                 success.input,
@@ -70,7 +84,7 @@ val Oidc =
             val existingSession = success.session.takeIf { it.value.isNotEmpty() } ?: journey.session() ?: success.session
 
             val response = httpClient.request {
-                url = flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE).toString()
+                url = approvalUri.toString()
                 header(ACCEPT, APPLICATION_JSON)
                 header(journey.options.cookie, existingSession.value)
                 form {
@@ -82,11 +96,11 @@ val Oidc =
             }
 
             if (!response.status.isSuccess()) {
-                logger.w("OidcDevice: device-user POST returned status ${response.status}, with body: ${response.body()}")
+                logger.w("OidcDevice: device-user POST returned status ${response.status}")
                 throw ApiException(response.status, response.body())
             }
 
-            logger.i("Device authorization succeeded for user_code=$userCode")
+            logger.i("OidcDevice: device authorization POST completed with status ${response.status}")
             successNode
         }
 
@@ -97,6 +111,49 @@ val Oidc =
             request
         }
     }
+
+/**
+ * Returns a safe structural reason when [uri] cannot receive a device approval for [serverUrl].
+ * Both values must describe usable absolute HTTPS URIs with hosts; missing or malformed server
+ * configuration fails closed. Hosts must match case-insensitively and effective ports must match
+ * exactly, with omitted HTTPS ports treated as 443. Paths and queries are not compared.
+ * Rejection reasons never contain either URI, query data, user codes, or credentials.
+ */
+internal fun approvalUriRejection(uri: Uri, serverUrl: String?): String? {
+    val configuredUri = serverUrl?.let {
+        runCatching { Uri.parse(it) }.getOrNull()
+    } ?: return "Configured server URL is missing or malformed"
+    val serverPort = effectiveHttpsPort(configuredUri)
+        ?: return "Configured server URL must be an absolute HTTPS URL with a valid host and port"
+    val approvalPort = effectiveHttpsPort(uri)
+        ?: return "Device approval URI must be an absolute HTTPS URI with a valid host and port"
+
+    if (!configuredUri.host.equals(uri.host, ignoreCase = true)) {
+        return "Device approval URI host does not match configured server"
+    }
+    if (serverPort != approvalPort) {
+        return "Device approval URI port does not match configured server"
+    }
+    return null
+}
+
+private fun effectiveHttpsPort(uri: Uri): Int? {
+    if (!uri.scheme.equals("https", ignoreCase = true) || !uri.isHierarchical || uri.host.isNullOrBlank()) {
+        return null
+    }
+    val port = runCatching { uri.port }.getOrNull() ?: return null
+    // Uri.port returns -1 both when the port is absent and when an explicit port cannot be parsed.
+    val hostAndPort = uri.encodedAuthority.orEmpty().substringAfterLast('@')
+    // The bracket check prevents colons inside an IPv6 host being treated as a port separator.
+    val portSeparator = hostAndPort.lastIndexOf(':')
+    val hasNonEmptyPortText = portSeparator > hostAndPort.lastIndexOf(']') &&
+        portSeparator < hostAndPort.lastIndex
+    return when (port) {
+        -1 -> if (hasNonEmptyPortText) null else 443
+        in 1..65535 -> port
+        else -> null
+    }
+}
 
 /**
  * Retrieves the OIDC client for the current journey.

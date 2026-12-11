@@ -3,6 +3,10 @@
 #### Changed
 - Changed DaVinci collector regex validation to unanchored (partial) matching, aligning Android with PingOne Forms, iOS, and JavaScript. **Upgrade note:** validation is loosened: values rejected by earlier versions under unanchored patterns now pass, and a validation object without a `regex` key now passes any value where it previously rejected every non-empty value [SDKS-5602]
 
+#### Fixed
+- Fixed Journey device approval sending SSO tokens to an untrusted `verificationUriComplete` [SDKS-5639]
+
+
 ## [2.3.0]
 
 #### Added
