@@ -61,13 +61,8 @@ val Session = Module.of(::SessionConfig) {
             request.parameter("_action", "logout")
             request.header(journey.options.cookie, it.value)
             request.header(ACCEPT_API_VERSION, RESOURCE31)
-            try {
-                request.post()
-            } finally {
-                // Clear the local session even if the server call fails (e.g. the session
-                // already expired server-side) — a dead session must not survive logout.
-                config.tokenStorage.delete()
-            }
+            request.post()
+            config.tokenStorage.delete()
         } ?: throw IllegalStateException("Session not found")
         request
     }
