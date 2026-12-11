@@ -93,12 +93,20 @@ jobs:
               core.setFailed('Comment must be "/run-ci" or "/run-push-e2e ..." to trigger CI.');
               return;
             }
-            await github.rest.reactions.createForIssueComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              comment_id: context.payload.comment.id,
-              content: 'eyes'
-            });
+            // Cosmetic ack. If the repo's Workflow permissions (or any other reason) leave
+            // GITHUB_TOKEN without `issues: write`, this POST returns 403 — non-fatal:
+            // the rest of /run-ci must still run. E.g. run 48686706779 failed the whole
+            // pipeline because of this single call.
+            try {
+              await github.rest.reactions.createForIssueComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: context.payload.comment.id,
+                content: 'eyes'
+              });
+            } catch (err) {
+              core.warning(`Could not add 👀 reaction: ${err.status ?? ''} ${err.message}. Continuing.`);
+            }
 
       - name: Resolve head SHA and repo
         id: ctx
