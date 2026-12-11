@@ -19,6 +19,12 @@ on:
       head_repo:
         description: Head repository to check out
         type: string
+      base_sha:
+        description: Commit to diff against for the diff-coverage summary card (PR base SHA)
+        type: string
+      base_repo:
+        description: Repository to fetch base_sha from when missing in the head repository
+        type: string
     secrets:
       SLACK_WEBHOOK:
         description: Slack Notifier Incoming Webhook
@@ -54,6 +60,20 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      # Step-scoped cache for io.keyless:keyless-mobile-sdk alone. Keyed on the pinned version in
+      # gradle/libs.versions.toml so dependabot bumps of unrelated artifacts don't evict the .jar/.pom —
+      # default `setup-java cache: gradle` loses every cached artifact on any `*.gradle*` hash change,
+      # which then forces a Cloudsmith re-download (we've hit 402 from that upstream). A prefix
+      # restore-key lets the previous cache survive a version bump until the new version is fetched.
+      # Only the GAV subtree is cached; no credentials are touched.
+      - name: Cache keyless-mobile-sdk artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1/io.keyless
+          key: keyless-mobile-sdk-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            keyless-mobile-sdk-
+
       # Enable the :recognize module by appending the Cloudsmith token to gradle.properties.
       # Base-repo builds only: on /run-ci against fork PRs the fork's build scripts execute on
       # this runner and could read the token out of gradle.properties, so fork heads get none —
@@ -88,12 +108,80 @@ jobs:
           fail-on-empty: 'true'
           reporter: java-junit
 
+      # Diff-coverage summary card, placed immediately after the "Unit tests results" card
+      # on this job's summary page (SDKS-5548). The authoritative GATE still runs in the
+      # separate "Diff coverage" job (.github/workflows/diff-coverage.yaml), which installs
+      # diff-cover from a trusted base checkout so a fork PR cannot alter the gate. This step
+      # only renders an informational card from the JaCoCo XMLs the unit tests just produced in
+      # this same workspace; it never fails the job.
+      - name: Render diff-coverage summary card
+        if: >
+          (success() || failure()) &&
+          inputs.base_sha != '' &&
+          inputs.base_sha != '0000000000000000000000000000000000000000'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+          BASE_REPO: ${{ inputs.base_repo }}
+          HEAD_REPO: ${{ inputs.head_repo || github.event.pull_request.head.repo.full_name }}
+        run: |
+          set +e
+          # The default actions/checkout has fetch-depth: 1, which has no merge base against the
+          # base branch — diff-cover's three-dot diff would fail with "no merge base". Unshallow
+          # the history (blobless where supported) and fetch the base commit if it lives only in
+          # the base repo (fork PRs). diff-cover then sees a proper merge base.
+          git fetch --no-tags --filter=blob:none --unshallow origin 2>/dev/null \
+            || git fetch --no-tags --unshallow origin 2>/dev/null \
+            || git fetch --no-tags --depth=2147483647 origin 2>/dev/null
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null && [ -n "$BASE_REPO" ]; then
+            git fetch --no-tags --filter=blob:none "https://github.com/${BASE_REPO}.git" "$BASE_SHA" 2>/dev/null \
+              || git fetch --no-tags "https://github.com/${BASE_REPO}.git" "$BASE_SHA" 2>/dev/null
+          fi
+
+          python3 -m pip install --quiet --disable-pip-version-check -r .github/diff-cover/requirements.txt
+
+          REPORT_DIR="$RUNNER_TEMP/diff-coverage-card"
+          mkdir -p "$REPORT_DIR"
+          ./diff-coverage.sh --no-tests --committed-only \
+            --base "$BASE_SHA" --report-dir "$REPORT_DIR" > "$REPORT_DIR/run.log" 2>&1
+          rc=$?
+          echo "diff-coverage exit code: $rc"
+
+          # Render a compact card from diff-cover's JSON, not its markdown: the latter starts with
+          # `# Diff Coverage` / `## Summary` headings that dwarf the unit-test card next to it,
+          # and the console log repeats that whole report a second time. Same renderer as the
+          # separate gate job.
+          REPORT_DIR="$REPORT_DIR" RC="$rc" BASE_SHA="$BASE_SHA" \
+            python3 .github/diff-cover/render_summary.py >> "$GITHUB_STEP_SUMMARY" \
+            || cat "$REPORT_DIR/run.log" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
       - name: Upload Android Test Report (HTML)
         if: success() || failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unit-tests-report
           path: '**/build/reports/tests/testDebugUnitTest/**'
+
+      # Hand the per-module unit-test coverage reports to the "Diff Coverage" job (SDKS-5548).
+      # `cp --parents` keeps <module>/build/coverage-report/..., which that job needs to map a
+      # report back to its module.
+      - name: Collect unit-test coverage reports
+        if: success()
+        run: |
+          mkdir -p "$RUNNER_TEMP/unit-coverage"
+          find . -path '*/build/coverage-report/testDebugUnitTest-test-coverage.xml' -not -path './.git/*' -print0 \
+            | xargs -0 -I{} cp --parents {} "$RUNNER_TEMP/unit-coverage/"
+          echo "Collected $(find "$RUNNER_TEMP/unit-coverage" -name '*.xml' | wc -l) coverage reports"
+
+      - name: Upload unit-test coverage reports
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-coverage-reports
+          path: ${{ runner.temp }}/unit-coverage
+          retention-days: 1
+          if-no-files-found: error
 
       # Collect all coverage report files
       - name: Find all coverage report files from all modules

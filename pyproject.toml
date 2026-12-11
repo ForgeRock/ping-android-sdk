@@ -1,0 +1,46 @@
+# Configuration for diff-cover (coverage of the lines a change touches), SDKS-5548 / PLAT-68.
+#
+# This file is NOT picked up automatically: diff-cover 10.x only reads it when it is passed
+# explicitly (`-c pyproject.toml`). Use ./diff-coverage.sh (locally) or the "Diff Coverage"
+# workflow (CI), which do that for you. There is no other Python in this repository.
+#
+# src_roots MUST be the top of each module's Kotlin package tree (<module>/src/main/kotlin),
+# not the module directory. A wrong or missing root makes diff-cover report "No lines with
+# coverage information" and exit 0, i.e. the check passes without checking anything.
+# ./diff-coverage.sh verifies that every module applying the JaCoCo convention plugin is
+# listed here, so add the root of every new module that uses `com.pingidentity.convention.jacoco`.
+[tool.diff_cover]
+compare_branch = "origin/develop"
+fail_under = 80
+show_uncovered = true
+src_roots = [
+    "davinci/src/main/kotlin",
+    "external-idp/src/main/kotlin",
+    "journey/src/main/kotlin",
+    "protect/src/main/kotlin",
+    "recaptcha-enterprise/src/main/kotlin",
+    "recognize/src/main/kotlin",
+    "foundation/android/src/main/kotlin",
+    "foundation/browser/src/main/kotlin",
+    "foundation/davinci-plugin/src/main/kotlin",
+    "foundation/device/device-client/src/main/kotlin",
+    "foundation/device/device-id/src/main/kotlin",
+    "foundation/device/device-profile/src/main/kotlin",
+    "foundation/device/device-root/src/main/kotlin",
+    "foundation/journey-plugin/src/main/kotlin",
+    "foundation/logger/src/main/kotlin",
+    "foundation/migration/src/main/kotlin",
+    "foundation/network/src/main/kotlin",
+    "foundation/oidc/src/main/kotlin",
+    "foundation/orchestrate/src/main/kotlin",
+    "foundation/storage/src/main/kotlin",
+    "foundation/utils/src/main/kotlin",
+    "mfa/auth-migration/src/main/kotlin",
+    "mfa/binding/src/main/kotlin",
+    "mfa/binding-migration/src/main/kotlin",
+    "mfa/binding-ui/src/main/kotlin",
+    "mfa/commons/src/main/kotlin",
+    "mfa/fido/src/main/kotlin",
+    "mfa/oath/src/main/kotlin",
+    "mfa/push/src/main/kotlin",
+]

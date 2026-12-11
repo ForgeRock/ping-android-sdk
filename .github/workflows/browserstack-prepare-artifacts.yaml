@@ -74,6 +74,17 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      # See .github/workflows/build-and-test.yaml — keep io.keyless:keyless-mobile-sdk cached
+      # across dependabot edits of libs.versions.toml so Cloudsmith is not re-queried on every
+      # change of an unrelated dependency.
+      - name: Cache keyless-mobile-sdk artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1/io.keyless
+          key: keyless-mobile-sdk-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            keyless-mobile-sdk-
+
       # Build apk files
       - name: Prepare device farm artifacts
         run: |
