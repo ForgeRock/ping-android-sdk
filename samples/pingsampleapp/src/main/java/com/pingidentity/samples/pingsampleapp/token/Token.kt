@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pingidentity.oidc.AuthorizationDetail
 import com.pingidentity.oidc.Token
-import com.pingidentity.samples.pingsampleapp.userMessage
 import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -193,8 +192,9 @@ fun TokenScreen(
             ) {
                 when {
                     token != null -> TokenCard(token)
-                    error != null -> ErrorCard(error.userMessage())
-                    journeyNoOidc -> NoOidcCard(
+                    error != null -> ErrorCard(error.toString())
+                    journeyNoOidc -> EmptyCard(
+                        tab = tokenState.selectedTab,
                         message = "You are signed in with a Journey SSO session, but the applied " +
                                 "Journey configuration has no OIDC block, so token exchange, " +
                                 "refresh, and revoke are unavailable. Apply a Journey config " +
@@ -386,35 +386,14 @@ private fun ErrorCard(message: String) {
     }
 }
 
-/**
- * Shown when a Journey SSO session exists but the applied config has no `oidc` block:
- * the session is real, only OIDC-backed token features are unavailable.
- */
 @Composable
-private fun NoOidcCard(message: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        ),
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(16.dp),
-        )
-    }
-}
-
-@Composable
-private fun EmptyCard(tab: TokenType) {
+private fun EmptyCard(tab: TokenType, message: String? = null) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Text(
-            text = "No ${tab.name.lowercase().replaceFirstChar { it.uppercase() }} token available",
+            text = message ?: "No ${tab.name.lowercase().replaceFirstChar { it.uppercase() }} token available",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),

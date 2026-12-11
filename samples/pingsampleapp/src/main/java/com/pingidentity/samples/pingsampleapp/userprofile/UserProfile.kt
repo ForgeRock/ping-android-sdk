@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.pingidentity.samples.pingsampleapp.userMessage
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -147,10 +146,10 @@ fun UserProfile(
                         } else if (state.journeyError != null) {
                             ErrorCard(
                                 title = "Journey Error",
-                                error = state.journeyError!!.userMessage()
+                                error = state.journeyError!!.toString()
                             )
                         } else if (state.journeyNoOidc) {
-                            NoOidcCard(
+                            EmptyStateCard(
                                 title = "Journey Session Active (No OIDC)",
                                 message = "You are signed in with a Journey SSO session, but the " +
                                         "applied Journey configuration has no OIDC block, so user " +
@@ -179,7 +178,7 @@ fun UserProfile(
                         } else if (state.daVinciError != null) {
                             ErrorCard(
                                 title = "DaVinci Error",
-                                error = state.daVinciError!!.userMessage()
+                                error = state.daVinciError!!.toString()
                             )
                         } else {
                             EmptyStateCard(
@@ -202,7 +201,7 @@ fun UserProfile(
                         } else if (state.oidcError != null) {
                             ErrorCard(
                                 title = "OIDC Error",
-                                error = state.oidcError!!.userMessage()
+                                error = state.oidcError!!.toString()
                             )
                         } else {
                             EmptyStateCard(
@@ -226,7 +225,7 @@ fun UserProfile(
                         } else if (state.oidcRarError != null) {
                             ErrorCard(
                                 title = "OIDC RAR Error",
-                                error = state.oidcRarError!!.userMessage()
+                                error = state.oidcRarError!!.toString()
                             )
                         } else {
                             EmptyStateCard(
@@ -250,7 +249,7 @@ fun UserProfile(
                         } else if (state.authGrantError != null) {
                             ErrorCard(
                                 title = "Auth Grant Error",
-                                error = state.authGrantError!!.userMessage()
+                                error = state.authGrantError!!.toString()
                             )
                         } else {
                             EmptyStateCard(
@@ -363,50 +362,12 @@ private fun ErrorCard(
     }
 }
 
-/**
- * Shown when a Journey SSO session exists but the applied config has no `oidc` block:
- * the session is real, only OIDC-backed features are unavailable.
- */
-@Composable
-private fun NoOidcCard(
-    title: String,
-    message: String
-) {
-    Card(
-        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
-        modifier = Modifier.fillMaxWidth().padding(8.dp),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        }
-    }
-}
-
 @Composable
 private fun EmptyStateCard(
     title: String,
     message: String,
-    actionLabel: String,
-    onAction: () -> Unit
+    actionLabel: String? = null,
+    onAction: () -> Unit = {}
 ) {
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
@@ -434,11 +395,13 @@ private fun EmptyStateCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 16.dp)
             )
-            Button(
-                onClick = onAction,
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                Text(text = actionLabel)
+            actionLabel?.let {
+                Button(
+                    onClick = onAction,
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    Text(text = it)
+                }
             }
         }
     }

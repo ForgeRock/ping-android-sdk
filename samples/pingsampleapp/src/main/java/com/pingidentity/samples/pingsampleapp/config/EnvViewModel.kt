@@ -21,6 +21,7 @@ import com.pingidentity.android.ContextProvider
 import com.pingidentity.davinci.DaVinci
 import com.pingidentity.davinci.plugin.DaVinci
 import com.pingidentity.journey.Journey
+import com.pingidentity.journey.module.session
 import com.pingidentity.logger.CONSOLE
 import com.pingidentity.logger.Logger
 import com.pingidentity.logger.NONE
@@ -233,8 +234,17 @@ internal fun loadAssetConfigs(): AssetConfigs {
 // ---------------------------------------------------------------------------
 
 var journey: Journey? = null
-/** Whether the applied Journey config included an `oidc` block (set by [buildJourney]). */
-var journeyHasOidc: Boolean = false
+
+/**
+ * The Journey instance when it has an SSO session but no OIDC module, otherwise null.
+ * Captured from the applied instance: no second global configuration read can describe a
+ * different Journey while its session is queried and later signed off.
+ */
+internal suspend fun ssoOnlyJourney(): Journey? {
+    val current = journey ?: return null
+    if (current.config.modules.any { it.module == Oidc }) return null
+    return current.takeIf { current.session() != null }
+}
 var oidcClient: OidcClient? = null
 var daVinci: DaVinci? = null
 var web: OidcWebClient? = null
@@ -275,8 +285,7 @@ internal fun logKeyToLogger(log: String?): Logger =
 internal fun buildJourney(config: JourneyConfigState) {
     // The `oidc` block is optional (SDKS-5588) and all-or-nothing: all three client details
     // present → build with OIDC; none → build journey-only. Keying the decision off clientId
-    // alone would silently drop a config that supplies only discoveryEndpoint/redirectUri, so
-    // a partial set is refused with a logged warning and no OIDC module instead.
+    // alone would silently drop a config that supplies only discoveryEndpoint/redirectUri.
     val oidcDetails = listOf(config.clientId, config.discoveryEndpoint, config.redirectUri)
     val hasOidc = oidcDetails.all { it.isNotBlank() }
     if (!hasOidc && oidcDetails.any { it.isNotBlank() }) {
@@ -285,7 +294,6 @@ internal fun buildJourney(config: JourneyConfigState) {
                     "discoveryEndpoint and redirectUri are all required) — building without OIDC"
         )
     }
-    journeyHasOidc = hasOidc
     Journey(
         buildJsonObject {
             put(JsonConfigKey.LOG, config.log ?: "STANDARD")

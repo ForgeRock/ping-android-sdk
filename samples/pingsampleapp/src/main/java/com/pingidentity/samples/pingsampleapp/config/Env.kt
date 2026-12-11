@@ -8,7 +8,6 @@ package com.pingidentity.samples.pingsampleapp.config
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -584,12 +583,20 @@ private fun JourneySheetContent(
                 cfg.display.isNotBlank() &&
                 oidcComplete
 
-    ConfigSheet(
-        title = if (isEdit) "Edit Journey Config" else "Add Journey Config",
-        onDismiss = onDismiss,
-        onSave = { onSave(cfg) },
-        canSave = canSave,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(
+            text = if (isEdit) "Edit Journey Config" else "Add Journey Config",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
         ConfigField("Server URL", cfg.serverUrl) { cfg = cfg.copy(serverUrl = it) }
         ConfigField("Realm", cfg.realm) { cfg = cfg.copy(realm = it) }
         ConfigField("Cookie", cfg.cookie) { cfg = cfg.copy(cookie = it) }
@@ -598,6 +605,8 @@ private fun JourneySheetContent(
         ConfigField("Scopes (comma-separated)", cfg.scopes) { cfg = cfg.copy(scopes = it) }
         ConfigField("Redirect URI (optional)", cfg.redirectUri) { cfg = cfg.copy(redirectUri = it) }
         ConfigField("Display Name", cfg.display) { cfg = cfg.copy(display = it) }
+        SheetActions(onDismiss = onDismiss, onSave = { onSave(cfg) }, canSave = canSave)
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -621,12 +630,20 @@ private fun OidcSheetContent(
                 cfg.redirectUri.isNotBlank() &&
                 cfg.display.isNotBlank()
 
-    ConfigSheet(
-        title = if (isEdit) "Edit $title" else "Add $title",
-        onDismiss = onDismiss,
-        onSave = { onSave(cfg) },
-        canSave = canSave,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(
+            text = if (isEdit) "Edit $title" else "Add $title",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
         ConfigField("Client ID", cfg.clientId) { cfg = cfg.copy(clientId = it) }
         ConfigField("Discovery Endpoint", cfg.discoveryEndpoint) { cfg = cfg.copy(discoveryEndpoint = it) }
         ConfigField("Scopes (comma-separated)", cfg.scopes) { cfg = cfg.copy(scopes = it) }
@@ -635,6 +652,8 @@ private fun OidcSheetContent(
         if (showArcValue) {
             ConfigField("ACR Value", cfg.arcValue) { cfg = cfg.copy(arcValue = it) }
         }
+        SheetActions(onDismiss = onDismiss, onSave = { onSave(cfg) }, canSave = canSave)
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -655,12 +674,20 @@ private fun DeviceAuthSheetContent(
         cfg.discoveryEndpoint.isNotBlank() &&
         cfg.display.isNotBlank()
 
-    ConfigSheet(
-        title = if (isEdit) "Edit Device Authorization Config" else "Add Device Authorization Config",
-        onDismiss = onDismiss,
-        onSave = { onSave(cfg) },
-        canSave = canSave,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(
+            text = if (isEdit) "Edit Device Authorization Config" else "Add Device Authorization Config",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
         ConfigField("Client ID", cfg.clientId) { cfg = cfg.copy(clientId = it) }
         ConfigField("Discovery Endpoint", cfg.discoveryEndpoint) { cfg = cfg.copy(discoveryEndpoint = it) }
         ConfigField("Scopes (comma-separated)", cfg.scopes) { cfg = cfg.copy(scopes = it) }
@@ -672,44 +699,14 @@ private fun DeviceAuthSheetContent(
         ConfigField("End Session Endpoint", cfg.endSessionEndpoint) { cfg = cfg.copy(endSessionEndpoint = it) }
         ConfigField("Revocation Endpoint", cfg.revocationEndpoint) { cfg = cfg.copy(revocationEndpoint = it) }
         ConfigField("Device Authorization Endpoint", cfg.deviceAuthorizationEndpoint) { cfg = cfg.copy(deviceAuthorizationEndpoint = it) }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Shared bottom sheet scaffold + Save / Cancel row
-// ---------------------------------------------------------------------------
-
-/**
- * Common scaffold for the config bottom sheets: scrollable padded column with an
- * Edit/Add title, the caller's fields, then the shared Save / Cancel row.
- */
-@Composable
-private fun ConfigSheet(
-    title: String,
-    onDismiss: () -> Unit,
-    onSave: () -> Unit,
-    canSave: Boolean,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        content()
-        SheetActions(onDismiss = onDismiss, onSave = onSave, canSave = canSave)
+        SheetActions(onDismiss = onDismiss, onSave = { onSave(cfg) }, canSave = canSave)
         Spacer(Modifier.height(8.dp))
     }
 }
+
+// ---------------------------------------------------------------------------
+// Shared bottom sheet Save / Cancel row
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun SheetActions(

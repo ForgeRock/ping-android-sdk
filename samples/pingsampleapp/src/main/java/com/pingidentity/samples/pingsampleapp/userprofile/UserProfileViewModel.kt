@@ -9,17 +9,15 @@ package com.pingidentity.samples.pingsampleapp.userprofile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.pingidentity.journey.module.session
+import com.pingidentity.samples.pingsampleapp.config.ssoOnlyJourney
 import com.pingidentity.journey.user as journeyUser
 import com.pingidentity.davinci.user as davinciUser
 import com.pingidentity.oidc.OidcError
 import com.pingidentity.samples.pingsampleapp.config.daVinci
 import com.pingidentity.samples.pingsampleapp.config.journey
-import com.pingidentity.samples.pingsampleapp.config.journeyHasOidc
 import com.pingidentity.samples.pingsampleapp.config.oidcDeviceClient
 import com.pingidentity.samples.pingsampleapp.config.rarWeb
 import com.pingidentity.samples.pingsampleapp.config.web
-import com.pingidentity.samples.pingsampleapp.userMessage
 import com.pingidentity.utils.Result
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -70,27 +68,27 @@ class UserProfileViewModel : ViewModel() {
     val formattedJourneyUserInfo: String
         get() = state.value.journeyUser?.let {
             json.encodeToString(JsonObject.serializer(), it)
-        } ?: state.value.journeyError?.userMessage() ?: "No user information available"
+        } ?: state.value.journeyError?.toString() ?: "No user information available"
 
     val formattedDaVinciUserInfo: String
         get() = state.value.daVinciUser?.let {
             json.encodeToString(JsonObject.serializer(), it)
-        } ?: state.value.daVinciError?.userMessage() ?: "No user information available"
+        } ?: state.value.daVinciError?.toString() ?: "No user information available"
 
     val formattedOidcUserInfo: String
         get() = state.value.oidcUser?.let {
             json.encodeToString(JsonObject.serializer(), it)
-        } ?: state.value.oidcError?.userMessage() ?: "No user information available"
+        } ?: state.value.oidcError?.toString() ?: "No user information available"
 
     val formattedOidcRarUserInfo: String
         get() = state.value.oidcRarUser?.let {
             json.encodeToString(JsonObject.serializer(), it)
-        } ?: state.value.oidcRarError?.userMessage() ?: "No user information available"
+        } ?: state.value.oidcRarError?.toString() ?: "No user information available"
 
     val formattedAuthGrantUserInfo: String
         get() = state.value.authGrantUser?.let {
             json.encodeToString(JsonObject.serializer(), it)
-        } ?: state.value.authGrantError?.userMessage() ?: "No user information available"
+        } ?: state.value.authGrantError?.toString() ?: "No user information available"
 
     fun selectTab(tabType: UserProfileType) {
         state.update { it.copy(selectedTab = tabType) }
@@ -115,13 +113,6 @@ class UserProfileViewModel : ViewModel() {
         }
     }
 
-    /**
-     * True when the applied Journey config has no `oidc` block but an SSO session exists.
-     * session() reads DataStore-backed storage and can itself throw, so it is guarded.
-     */
-    private suspend fun journeyNoOidc(): Boolean =
-        journeyHasOidc.not() && runCatching { journey?.session() }.getOrNull() != null
-
     // Journey Operations
     private fun journeyUserInfo() {
         viewModelScope.launch {
@@ -130,7 +121,7 @@ class UserProfileViewModel : ViewModel() {
                 if (user == null) {
                     // Distinguish "no session at all" from "session exists but the applied
                     // Journey config has no oidc block" — user() throws in the latter case.
-                    val noOidc = journeyNoOidc()
+                    val noOidc = ssoOnlyJourney() != null
                     state.update { s -> s.copy(journeyUser = null, journeyError = null, journeyNoOidc = noOidc) }
                     return@launch
                 }
@@ -139,7 +130,7 @@ class UserProfileViewModel : ViewModel() {
                     is Result.Success -> state.update { s -> s.copy(journeyUser = result.value, journeyError = null, journeyNoOidc = false) }
                 }
             } catch (e: Exception) {
-                state.update { s -> s.copy(journeyUser = null, journeyError = null, journeyNoOidc = journeyNoOidc()) }
+                state.update { s -> s.copy(journeyUser = null, journeyError = null, journeyNoOidc = ssoOnlyJourney() != null) }
             }
         }
     }

@@ -15,6 +15,7 @@ import com.pingidentity.journey.user
 import com.pingidentity.logger.Logger
 import com.pingidentity.logger.STANDARD
 import com.pingidentity.samples.pingsampleapp.config.journey
+import com.pingidentity.oidc.module.Oidc
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -326,9 +327,9 @@ class DeviceManagementViewModel(
     }
 
     private suspend fun buildDeviceClient(): DeviceClient? {
-        // user() throws IllegalStateException for a Journey-only config (no OIDC module)
-        // with a stored SSO session — treat it as no device client.
-        val user = runCatching { journey?.user() }.getOrNull() ?: return null
+        // No OIDC module means there can be no OIDC user. Do not hide unrelated failures.
+        if (journey?.config?.modules?.none { it.module == Oidc } == true) return null
+        val user = journey?.user() ?: return null
         return DeviceClient {
             ssoTokenString = user.session().value
             serverUrl = URL("https://openam-sdks.forgeblocks.com/am")
