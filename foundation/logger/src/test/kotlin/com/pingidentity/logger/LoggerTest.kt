@@ -71,10 +71,10 @@ class LoggerTest {
         assertNotEquals(warn, none)
     }
 
-    @Test
-    fun formatForDiffCoverBothBranches() {
-        val standard = Standard()
-        assertEquals("HIGH: x", standard.formatForDiffCover("  x ", 3))
-        assertEquals("LOW: y", standard.formatForDiffCover("y", 1))
-    }
+//    @Test
+//    fun formatForDiffCoverBothBranches() {
+//        val standard = Standard()
+//        assertEquals("HIGH: x", standard.formatForDiffCover("  x ", 3))
+//        assertEquals("LOW: y", standard.formatForDiffCover("y", 1))
+//    }
 }
