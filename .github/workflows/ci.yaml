@@ -188,6 +188,8 @@ jobs:
     with:
       head_sha: ${{ needs.resolve-context.outputs.head_sha }}
       head_repo: ${{ needs.resolve-context.outputs.head_repo }}
+      base_sha: ${{ needs.resolve-context.outputs.base_sha }}
+      base_repo: ${{ needs.resolve-context.outputs.base_repo }}
     secrets:
       SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

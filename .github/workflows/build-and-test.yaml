@@ -19,6 +19,12 @@ on:
       head_repo:
         description: Head repository to check out
         type: string
+      base_sha:
+        description: Commit to diff against for the diff-coverage summary card (PR base SHA)
+        type: string
+      base_repo:
+        description: Repository to fetch base_sha from when missing in the head repository
+        type: string
     secrets:
       SLACK_WEBHOOK:
         description: Slack Notifier Incoming Webhook
@@ -101,6 +107,65 @@ jobs:
           fail-on-error: 'true'
           fail-on-empty: 'true'
           reporter: java-junit
+
+      # Diff-coverage summary card, placed immediately after the "Unit tests results" card
+      # on this job's summary page (SDKS-5548). The authoritative GATE still runs in the
+      # separate "Diff coverage" job (.github/workflows/diff-coverage.yaml), which installs
+      # diff-cover from a trusted base checkout so a fork PR cannot alter the gate. This step
+      # only renders an informational card from the JaCoCo XMLs the unit tests just produced in
+      # this same workspace; it never fails the job.
+      - name: Render diff-coverage summary card
+        if: >
+          (success() || failure()) &&
+          inputs.base_sha != '' &&
+          inputs.base_sha != '0000000000000000000000000000000000000000'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+          BASE_REPO: ${{ inputs.base_repo }}
+          HEAD_REPO: ${{ inputs.head_repo || github.event.pull_request.head.repo.full_name }}
+        run: |
+          set +e
+          # The default actions/checkout has fetch-depth: 1, which has no merge base against the
+          # base branch — diff-cover's three-dot diff would fail with "no merge base". Unshallow
+          # the history (blobless where supported) and fetch the base commit if it lives only in
+          # the base repo (fork PRs). diff-cover then sees a proper merge base.
+          git fetch --no-tags --filter=blob:none --unshallow origin 2>/dev/null \
+            || git fetch --no-tags --unshallow origin 2>/dev/null \
+            || git fetch --no-tags --depth=2147483647 origin 2>/dev/null
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null && [ -n "$BASE_REPO" ]; then
+            git fetch --no-tags --filter=blob:none "https://github.com/${BASE_REPO}.git" "$BASE_SHA" 2>/dev/null \
+              || git fetch --no-tags "https://github.com/${BASE_REPO}.git" "$BASE_SHA" 2>/dev/null
+          fi
+
+          python3 -m pip install --quiet --disable-pip-version-check -r .github/diff-cover/requirements.txt
+
+          REPORT_DIR="$RUNNER_TEMP/diff-coverage-card"
+          mkdir -p "$REPORT_DIR"
+          ./diff-coverage.sh --no-tests --committed-only \
+            --base "$BASE_SHA" --report-dir "$REPORT_DIR" > "$REPORT_DIR/run.log" 2>&1
+          rc=$?
+          echo "diff-coverage exit code: $rc"
+
+          {
+            echo "## Diff coverage (changed lines, unit tests)"
+            echo
+            if [ -f "$REPORT_DIR/diff-coverage.md" ]; then
+              # diff-cover's own markdown begins with "# Diff Coverage". It styles nicely next to
+              # the test-reporter card above: title line, summary, per-file table.
+              cat "$REPORT_DIR/diff-coverage.md"
+            else
+              echo "_No measurable changed lines in coverage-enabled modules._"
+            fi
+            echo
+            echo "<details><summary>How this is computed</summary>"
+            echo
+            cat "$REPORT_DIR/run.log"
+            echo
+            echo "Authoritative gate: the separate \"Diff coverage\" job in ci.yaml."
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
 
       - name: Upload Android Test Report (HTML)
         if: success() || failure()
