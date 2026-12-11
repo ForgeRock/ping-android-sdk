@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 - 2025 Ping Identity Corporation. All rights reserved.
+ * Copyright (c) 2024 - 2026 Ping Identity Corporation. All rights reserved.
  *
  * This software may be modified and distributed under the terms
  * of the MIT license. See the LICENSE file for details.
@@ -69,5 +69,12 @@ class LoggerTest {
         assertNotEquals(standard, warn)
         assertNotEquals(standard, none)
         assertNotEquals(warn, none)
+    }
+
+    @Test
+    fun formatForDiffCoverBothBranches() {
+        val standard = Standard()
+        assertEquals("HIGH: x", standard.formatForDiffCover("  x ", 3))
+        assertEquals("LOW: y", standard.formatForDiffCover("y", 1))
     }
 }
