@@ -54,6 +54,20 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      # Step-scoped cache for io.keyless:keyless-mobile-sdk alone. Keyed on the pinned version in
+      # gradle/libs.versions.toml so dependabot bumps of unrelated artifacts don't evict the .jar/.pom —
+      # default `setup-java cache: gradle` loses every cached artifact on any `*.gradle*` hash change,
+      # which then forces a Cloudsmith re-download (we've hit 402 from that upstream). A prefix
+      # restore-key lets the previous cache survive a version bump until the new version is fetched.
+      # Only the GAV subtree is cached; no credentials are touched.
+      - name: Cache keyless-mobile-sdk artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1/io.keyless
+          key: keyless-mobile-sdk-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            keyless-mobile-sdk-
+
       # Enable the :recognize module by appending the Cloudsmith token to gradle.properties.
       # Base-repo builds only: on /run-ci against fork PRs the fork's build scripts execute on
       # this runner and could read the token out of gradle.properties, so fork heads get none —
