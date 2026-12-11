@@ -181,6 +181,7 @@ fun TokenScreen(
                 TokenType.OIDC_RAR -> tokenState.oidcRarError
                 TokenType.AUTH_GRANT -> tokenState.authGrantError
             }
+            val journeyNoOidc = tokenState.selectedTab == TokenType.JOURNEY && tokenState.journeyNoOidc
 
             Column(
                 modifier = Modifier
@@ -192,6 +193,13 @@ fun TokenScreen(
                 when {
                     token != null -> TokenCard(token)
                     error != null -> ErrorCard(error.toString())
+                    journeyNoOidc -> EmptyCard(
+                        tab = tokenState.selectedTab,
+                        message = "You are signed in with a Journey SSO session, but the applied " +
+                                "Journey configuration has no OIDC block, so token exchange, " +
+                                "refresh, and revoke are unavailable. Apply a Journey config " +
+                                "with an `oidc` block to enable these features."
+                    )
                     else -> EmptyCard(tokenState.selectedTab)
                 }
             }
@@ -379,13 +387,13 @@ private fun ErrorCard(message: String) {
 }
 
 @Composable
-private fun EmptyCard(tab: TokenType) {
+private fun EmptyCard(tab: TokenType, message: String? = null) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Text(
-            text = "No ${tab.name.lowercase().replaceFirstChar { it.uppercase() }} token available",
+            text = message ?: "No ${tab.name.lowercase().replaceFirstChar { it.uppercase() }} token available",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(16.dp),

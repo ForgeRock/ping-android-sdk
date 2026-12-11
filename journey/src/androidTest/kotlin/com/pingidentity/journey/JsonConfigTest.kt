@@ -203,11 +203,11 @@ class JsonConfigTest {
             assertEquals("redirectUri", (result.exceptionOrNull() as JsonConfigError.MissingRequiredField).field)
         }
 
-        // Missing oidc block entirely
+        // Missing oidc block entirely — succeeds; no Oidc module is registered (matches iOS)
         Journey(buildJsonObject { put("journey", base["journey"]!!) }).let { result ->
-            assertTrue(result.isFailure)
-            assertIs<JsonConfigError.MissingRequiredField>(result.exceptionOrNull())
-            assertEquals("oidc", (result.exceptionOrNull() as JsonConfigError.MissingRequiredField).field)
+            assertTrue(result.isSuccess)
+            val journey = result.getOrThrow()
+            assertFalse(journey.config.modules.any { it.module == Oidc })
         }
     }
 

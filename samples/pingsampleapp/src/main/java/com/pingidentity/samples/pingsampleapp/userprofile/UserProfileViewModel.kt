@@ -9,6 +9,7 @@ package com.pingidentity.samples.pingsampleapp.userprofile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.pingidentity.samples.pingsampleapp.config.ssoOnlyJourney
 import com.pingidentity.journey.user as journeyUser
 import com.pingidentity.davinci.user as davinciUser
 import com.pingidentity.oidc.OidcError
@@ -36,6 +37,8 @@ data class UserProfileViewState(
     var selectedTab: UserProfileType = UserProfileType.JOURNEY,
     var journeyUser: JsonObject? = null,
     var journeyError: OidcError? = null,
+    // Journey SSO session exists but the applied config has no `oidc` block.
+    var journeyNoOidc: Boolean = false,
     var daVinciUser: JsonObject? = null,
     var daVinciError: OidcError? = null,
     var oidcUser: JsonObject? = null,
@@ -116,15 +119,18 @@ class UserProfileViewModel : ViewModel() {
             try {
                 val user = journey?.journeyUser()
                 if (user == null) {
-                    state.update { s -> s.copy(journeyUser = null, journeyError = null) }
+                    // Distinguish "no session at all" from "session exists but the applied
+                    // Journey config has no oidc block" — user() throws in the latter case.
+                    val noOidc = ssoOnlyJourney() != null
+                    state.update { s -> s.copy(journeyUser = null, journeyError = null, journeyNoOidc = noOidc) }
                     return@launch
                 }
                 when (val result = user.userinfo(false)) {
-                    is Result.Failure -> state.update { s -> s.copy(journeyUser = null, journeyError = result.value) }
-                    is Result.Success -> state.update { s -> s.copy(journeyUser = result.value, journeyError = null) }
+                    is Result.Failure -> state.update { s -> s.copy(journeyUser = null, journeyError = result.value, journeyNoOidc = false) }
+                    is Result.Success -> state.update { s -> s.copy(journeyUser = result.value, journeyError = null, journeyNoOidc = false) }
                 }
             } catch (e: Exception) {
-                state.update { s -> s.copy(journeyUser = null, journeyError = null) }
+                state.update { s -> s.copy(journeyUser = null, journeyError = null, journeyNoOidc = ssoOnlyJourney() != null) }
             }
         }
     }

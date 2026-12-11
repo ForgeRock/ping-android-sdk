@@ -572,13 +572,16 @@ private fun JourneySheetContent(
     onDismiss: () -> Unit,
 ) {
     var cfg by remember { mutableStateOf(initial) }
+    // OIDC fields are optional: a Journey-only config (no OIDC) is valid (SDKS-5588).
+    // When any OIDC field is filled, all three required OIDC fields must be present.
+    val hasOidc = cfg.clientId.isNotBlank() || cfg.discoveryEndpoint.isNotBlank() || cfg.redirectUri.isNotBlank()
+    val oidcComplete = !hasOidc ||
+            (cfg.clientId.isNotBlank() && cfg.discoveryEndpoint.isNotBlank() && cfg.redirectUri.isNotBlank())
     val canSave =
         cfg.serverUrl.isNotBlank() &&
                 cfg.realm.isNotBlank() &&
-                cfg.clientId.isNotBlank() &&
-                cfg.discoveryEndpoint.isNotBlank() &&
-                cfg.redirectUri.isNotBlank() &&
-                cfg.display.isNotBlank()
+                cfg.display.isNotBlank() &&
+                oidcComplete
 
     Column(
         modifier = Modifier
@@ -597,10 +600,10 @@ private fun JourneySheetContent(
         ConfigField("Server URL", cfg.serverUrl) { cfg = cfg.copy(serverUrl = it) }
         ConfigField("Realm", cfg.realm) { cfg = cfg.copy(realm = it) }
         ConfigField("Cookie", cfg.cookie) { cfg = cfg.copy(cookie = it) }
-        ConfigField("Client ID", cfg.clientId) { cfg = cfg.copy(clientId = it) }
-        ConfigField("Discovery Endpoint", cfg.discoveryEndpoint) { cfg = cfg.copy(discoveryEndpoint = it) }
+        ConfigField("Client ID (optional)", cfg.clientId) { cfg = cfg.copy(clientId = it) }
+        ConfigField("Discovery Endpoint (optional)", cfg.discoveryEndpoint) { cfg = cfg.copy(discoveryEndpoint = it) }
         ConfigField("Scopes (comma-separated)", cfg.scopes) { cfg = cfg.copy(scopes = it) }
-        ConfigField("Redirect URI", cfg.redirectUri) { cfg = cfg.copy(redirectUri = it) }
+        ConfigField("Redirect URI (optional)", cfg.redirectUri) { cfg = cfg.copy(redirectUri = it) }
         ConfigField("Display Name", cfg.display) { cfg = cfg.copy(display = it) }
         SheetActions(onDismiss = onDismiss, onSave = { onSave(cfg) }, canSave = canSave)
         Spacer(Modifier.height(8.dp))

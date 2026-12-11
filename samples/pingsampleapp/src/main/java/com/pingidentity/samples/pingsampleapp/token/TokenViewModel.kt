@@ -10,6 +10,7 @@ package com.pingidentity.samples.pingsampleapp.token
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.pingidentity.samples.pingsampleapp.config.ssoOnlyJourney
 import com.pingidentity.journey.user as journeyUser
 import com.pingidentity.davinci.user as davinciUser
 import com.pingidentity.samples.pingsampleapp.config.daVinci
@@ -87,7 +88,7 @@ class TokenViewModel : ViewModel() {
 
     fun reset() {
         when (state.value.selectedTab) {
-            TokenType.JOURNEY -> state.update { it.copy(journeyToken = null, journeyError = null) }
+            TokenType.JOURNEY -> state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = false) }
             TokenType.DAVINCI -> state.update { it.copy(daVinciToken = null, daVinciError = null) }
             TokenType.OIDC -> state.update { it.copy(oidcToken = null, oidcError = null) }
             TokenType.OIDC_RAR -> state.update { it.copy(oidcRarToken = null, oidcRarError = null) }
@@ -102,15 +103,17 @@ class TokenViewModel : ViewModel() {
                 journey?.journeyUser()?.let {
                     when (val result = it.token()) {
                         is Failure -> state.update { state ->
-                            state.copy(journeyToken = null, journeyError = result.value)
+                            state.copy(journeyToken = null, journeyError = result.value, journeyNoOidc = false)
                         }
                         is Success -> state.update { state ->
-                            state.copy(journeyToken = result.value, journeyError = null)
+                            state.copy(journeyToken = result.value, journeyError = null, journeyNoOidc = false)
                         }
                     }
-                } ?: state.update { it.copy(journeyToken = null, journeyError = null) }
+                } ?: run {
+                    state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = ssoOnlyJourney() != null) }
+                }
             } catch (_: Exception) {
-                state.update { it.copy(journeyToken = null, journeyError = null) }
+                state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = ssoOnlyJourney() != null) }
             }
         }
     }
@@ -122,7 +125,13 @@ class TokenViewModel : ViewModel() {
             } catch (_: Exception) {
                 // ignore revoke errors
             }
-            state.update { it.copy(journeyToken = null, journeyError = null) }
+            state.update {
+                it.copy(
+                    journeyToken = null,
+                    journeyError = null,
+                    journeyNoOidc = ssoOnlyJourney() != null
+                )
+            }
         }
     }
 
@@ -132,15 +141,15 @@ class TokenViewModel : ViewModel() {
                 journey?.journeyUser()?.let {
                     when (val result = it.refresh()) {
                         is Failure -> state.update { state ->
-                            state.copy(journeyToken = null, journeyError = result.value)
+                            state.copy(journeyToken = null, journeyError = result.value, journeyNoOidc = false)
                         }
                         is Success -> state.update { state ->
-                            state.copy(journeyToken = result.value, journeyError = null)
+                            state.copy(journeyToken = result.value, journeyError = null, journeyNoOidc = false)
                         }
                     }
-                } ?: state.update { it.copy(journeyToken = null, journeyError = null) }
+                } ?: state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = ssoOnlyJourney() != null) }
             } catch (_: Exception) {
-                state.update { it.copy(journeyToken = null, journeyError = null) }
+                state.update { it.copy(journeyToken = null, journeyError = null, journeyNoOidc = ssoOnlyJourney() != null) }
             }
         }
     }
