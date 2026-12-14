@@ -59,7 +59,7 @@ val Oidc =
          * Revalidate an approval URI before user-code extraction, fallback-session access, or POST.
          * Named Journey starts perform this check before authentication; direct generic/resumed
          * inputs rely on this mandatory sink check, which can run after authentication and session
-         * persistence. Rejection throws ApiException(400) without an opt-out.
+         * persistence. Rejection throws IllegalArgumentException without an opt-out.
          */
         success { success ->
             val approvalUri = flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE)
@@ -69,7 +69,7 @@ val Oidc =
                 }
                 approvalUriRejection(approvalUri, serverUrl)?.let { reason ->
                     logger.w("OidcDevice: device approval rejected: $reason")
-                    throw ApiException(400, reason)
+                    throw IllegalArgumentException(reason)
                 }
             }
 

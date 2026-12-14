@@ -10,7 +10,6 @@ package com.pingidentity.journey
 import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri
-import com.pingidentity.exception.ApiException
 import com.pingidentity.journey.callback.NameCallback
 import com.pingidentity.journey.callback.PasswordCallback
 import com.pingidentity.journey.module.Oidc
@@ -286,7 +285,6 @@ class JourneyDeviceApprovalGuardTest {
 
     private fun assertApprovalRejected(node: Node) {
         val failure = assertIs<FailureNode>(node)
-        val exception = assertIs<ApiException>(failure.cause)
-        assertEquals(400, exception.status)
+        assertIs<IllegalArgumentException>(failure.cause)
     }
 }

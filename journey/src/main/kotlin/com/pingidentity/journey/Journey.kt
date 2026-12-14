@@ -9,7 +9,6 @@ package com.pingidentity.journey
 
 import android.net.Uri
 import android.os.LocaleList
-import com.pingidentity.exception.ApiException
 import com.pingidentity.journey.Constants.ACCEPT_API_VERSION
 import com.pingidentity.journey.Constants.ACCEPT_LANGUAGE
 import com.pingidentity.journey.Constants.AUTH_INDEX_TYPE
@@ -90,7 +89,7 @@ val <T : Any> Setup<T>.journey: Journey
  * @param journeyName The name of the journey to start.
  * @param option A lambda function to configure additional options for the journey.
  * @return A Node representing the result of the journey start. Rejected approval input returns a
- * [FailureNode] whose cause is an [ApiException] with status 400.
+ * [FailureNode] whose cause is an [IllegalArgumentException].
  */
 suspend fun Journey.start(journeyName: String, option: Option.() -> Unit = {}): Node {
     val journeyOption = Option().apply(option)
@@ -101,7 +100,7 @@ suspend fun Journey.start(journeyName: String, option: Option.() -> Unit = {}): 
         }
         approvalUriRejection(approvalUri, serverUrl)?.let { reason ->
             config.logger.w("OidcDevice: device approval rejected: $reason")
-            return FailureNode(ApiException(400, reason))
+            return FailureNode(IllegalArgumentException(reason))
         }
     }
 

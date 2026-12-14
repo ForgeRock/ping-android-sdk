@@ -1490,8 +1490,10 @@ class JourneyTest {
 
     private fun assertDeviceApprovalRejected(node: Node, context: String = "approval URI") {
         assertTrue(node is FailureNode, "Expected FailureNode for $context")
-        assertTrue(node.cause is ApiException, "Expected ApiException for $context, got ${node.cause}")
-        assertEquals(400, (node.cause as ApiException).status)
+        assertTrue(
+            node.cause is IllegalArgumentException,
+            "Expected IllegalArgumentException for $context, got ${node.cause}"
+        )
     }
 
     private fun parResponse(): String =
