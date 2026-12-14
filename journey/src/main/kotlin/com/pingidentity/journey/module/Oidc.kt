@@ -55,24 +55,7 @@ val Oidc =
             sharedContext[OIDC_CLIENT] = OidcClient(clone)
         }
 
-        /*
-         * Revalidate an approval URI before user-code extraction, fallback-session access, or POST.
-         * Named Journey starts perform this check before authentication; direct generic/resumed
-         * inputs rely on this mandatory sink check, which can run after authentication and session
-         * persistence. Rejection throws IllegalArgumentException without an opt-out.
-         */
         success { success ->
-            val approvalUri = flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE)
-            if (approvalUri != null) {
-                val serverUrl = journey.options.let {
-                    if (it.isServerUrlInitialized) it.serverUrl else null
-                }
-                approvalUriRejection(approvalUri, serverUrl)?.let { reason ->
-                    logger.w("OidcDevice: device approval rejected: $reason")
-                    throw IllegalArgumentException(reason)
-                }
-            }
-
             val successNode = SuccessNode(
                 success.input,
                 prepareUser(journey, OidcUser(journey.oidcClient()), success.session as SSOToken)
@@ -84,7 +67,7 @@ val Oidc =
             val existingSession = success.session.takeIf { it.value.isNotEmpty() } ?: journey.session() ?: success.session
 
             val response = httpClient.request {
-                url = approvalUri.toString()
+                url = flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE).toString()
                 header(ACCEPT, APPLICATION_JSON)
                 header(journey.options.cookie, existingSession.value)
                 form {

@@ -105,10 +105,7 @@ closed.
 
 This validation is mandatory and has no opt-out. Invalid input returns a `FailureNode` whose cause
 is an `IllegalArgumentException`. Named starts reject it before initialization,
-authentication, state changes, or network traffic. The approval destination is also revalidated
-immediately before its POST; direct generic workflow or resumed inputs can therefore be rejected
-after authentication and session persistence, but no approval request is sent to the rejected
-destination.
+authentication, state changes, or network traffic.
 
 ### Advanced Journey Configuration
 

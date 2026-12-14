@@ -220,41 +220,6 @@ class JourneyDeviceApprovalGuardTest {
         assertIs<SuccessNode>(continueNode.complete())
     }
 
-    @Test
-    fun `resume uses sink rejection and later resume and backchannel starts have fresh approval state`() = runTest {
-        val sessionStorage = MemoryStorage<SSOToken>()
-        val journey = approvalJourney(sessionStorage = sessionStorage)
-        val resumeUri = "https://localhost/am/json/authenticate?suspendedId=test".toUri()
-
-        val rejectedResume = journey.resume(resumeUri) {
-            VERIFICATION_URI_COMPLETE to "https://attacker.example/deviceFlow?user_code=WDJB-MJHT".toUri()
-        }
-        val rejectedContinue = assertIs<ContinueNode>(rejectedResume)
-        val rejectedResult = rejectedContinue.complete()
-
-        assertApprovalRejected(rejectedResult)
-        assertTrue(mockEngine.requestHistory.any {
-            it.url.encodedPath == "/am/json/realms/root/authenticate"
-        })
-        assertEquals("Dummy Session Token", sessionStorage.get()?.value)
-        assertTrue(mockEngine.requestHistory.none { it.url.host == "attacker.example" })
-
-        val nextResume = assertIs<ContinueNode>(journey.resume(resumeUri))
-        assertNull(nextResume.context.flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE))
-        assertIs<SuccessNode>(nextResume.complete())
-
-        val backchannel = assertIs<ContinueNode>(
-            journey.start(
-                "https://localhost/am/json/authenticate?authIndexType=service&authIndexValue=myLogin".toUri()
-            )
-        )
-        assertNull(backchannel.context.flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE))
-        assertIs<SuccessNode>(backchannel.complete())
-
-        assertTrue(mockEngine.requestHistory.none { it.url.host == "attacker.example" })
-        assertTrue(mockEngine.requestHistory.none { it.url.encodedPath == "/deviceFlow" })
-    }
-
     private fun approvalJourney(
         serverUrl: String? = "https://localhost/am",
         sessionStorage: Storage<SSOToken> = MemoryStorage(),

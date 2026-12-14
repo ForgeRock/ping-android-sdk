@@ -1156,53 +1156,6 @@ class JourneyTest {
     }
 
     @Test
-    fun `Journey rejects HTTP device approval URI at sink`() = runTest {
-        val node = completeInjectedDeviceApproval(
-            approvalJourney(),
-            "http://localhost/deviceFlow?user_code=WDJB-MJHT".toUri()
-        )
-
-        assertDeviceApprovalRejected(node)
-        assertTrue(mockEngine.requestHistory.none { it.url.encodedPath == "/deviceFlow" })
-    }
-
-    @Test
-    fun `Journey rejects opaque device approval URI before query extraction`() = runTest {
-        val node = completeInjectedDeviceApproval(
-            approvalJourney(),
-            "device:approval?user_code=WDJB-MJHT".toUri()
-        )
-
-        assertDeviceApprovalRejected(node)
-        assertTrue(mockEngine.requestHistory.none { it.url.encodedPath == "/deviceFlow" })
-    }
-
-    @Test
-    fun `Journey rejects device approval URI for a foreign host`() = runTest {
-        val node = completeInjectedDeviceApproval(
-            approvalJourney(),
-            "https://attacker.example/deviceFlow?user_code=WDJB-MJHT".toUri()
-        )
-
-        assertDeviceApprovalRejected(node)
-        assertTrue(mockEngine.requestHistory.none { it.url.host == "attacker.example" })
-    }
-
-    @Test
-    fun `Journey rejects mismatched or malformed device approval ports`() = runTest {
-        listOf(
-            "https://localhost:8443/deviceFlow?user_code=WDJB-MJHT",
-            "https://localhost:invalid/deviceFlow?user_code=WDJB-MJHT",
-            "https://localhost:2147483648/deviceFlow?user_code=WDJB-MJHT"
-        ).forEach { verificationUri ->
-            val node = completeInjectedDeviceApproval(approvalJourney(), verificationUri.toUri())
-            assertDeviceApprovalRejected(node)
-        }
-
-        assertTrue(mockEngine.requestHistory.none { it.url.encodedPath == "/deviceFlow" })
-    }
-
-    @Test
     fun `Journey device approval validator fails closed for unusable server configuration`() {
         val approvalUri = "https://localhost/deviceFlow?user_code=WDJB-MJHT".toUri()
         listOf(
@@ -1465,12 +1418,6 @@ class JourneyTest {
     private suspend fun completeDeviceApproval(journey: Journey, verificationUri: Uri): Node =
         continueDeviceApproval(startDeviceApproval(journey, verificationUri))
 
-    private suspend fun completeInjectedDeviceApproval(journey: Journey, verificationUri: Uri): Node {
-        val node = startDeviceApproval(journey)
-        node.context.flowContext[VERIFICATION_URI_COMPLETE] = verificationUri
-        return continueDeviceApproval(node)
-    }
-
     private suspend fun startDeviceApproval(
         journey: Journey,
         verificationUri: Uri = "https://localhost/deviceFlow?user_code=WDJB-MJHT".toUri()
@@ -1486,14 +1433,6 @@ class JourneyTest {
         (node.callbacks[0] as? NameCallback)?.name = "My First Name"
         (node.callbacks[1] as? PasswordCallback)?.password = "My Password"
         return node.next()
-    }
-
-    private fun assertDeviceApprovalRejected(node: Node, context: String = "approval URI") {
-        assertTrue(node is FailureNode, "Expected FailureNode for $context")
-        assertTrue(
-            node.cause is IllegalArgumentException,
-            "Expected IllegalArgumentException for $context, got ${node.cause}"
-        )
     }
 
     private fun parResponse(): String =
