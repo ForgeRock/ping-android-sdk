@@ -17,12 +17,14 @@ import com.pingidentity.journey.module.NodeTransform
 import com.pingidentity.journey.module.Oidc
 import com.pingidentity.journey.module.RequestUrl
 import com.pingidentity.journey.module.Session
+import com.pingidentity.journey.module.oidcClient
 import com.pingidentity.journey.module.session
 import com.pingidentity.journey.plugin.callbacks
 import com.pingidentity.logger.CONSOLE
 import com.pingidentity.logger.Logger
 import com.pingidentity.logger.STANDARD
 import com.pingidentity.network.ktor.KtorHttpClient
+import com.pingidentity.oidc.JsonConfigError
 import com.pingidentity.oidc.JsonConfigKey
 import com.pingidentity.oidc.Token
 import com.pingidentity.oidc.module.VERIFICATION_URI_COMPLETE
@@ -1228,10 +1230,29 @@ class JourneyTest {
     }
 
     @Test
-    fun `createJourney fails when oidc block is missing from JSON`() {
-        assertTrue(Journey(buildJsonObject {
+    fun `createJourney succeeds without oidc block in JSON`() {
+        val journey = Journey(buildJsonObject {
             put(JsonConfigKey.JOURNEY, buildJsonObject { put(JsonConfigKey.SERVER_URL, "https://openam.example.com/am") })
-        }).isFailure)
+        }).getOrThrow()
+
+        // No Oidc module registered when the oidc block is absent
+        assertTrue(journey.config.modules.none { it.module == Oidc })
+        // Journey defaults still applied
+        assertEquals("https://openam.example.com/am", journey.options.serverUrl)
+        assertEquals(Constants.REALM, journey.options.realm)
+        assertEquals(Constants.COOKIE, journey.options.cookie)
+        // OIDC features fail with a clear error instead of the module being silently broken
+        assertFailsWith<IllegalStateException> { journey.oidcClient() }
+    }
+
+    @Test
+    fun `createJourney fails when oidc is not a JsonObject`() {
+        val json = buildJsonObject {
+            put(JsonConfigKey.JOURNEY, buildJsonObject { put(JsonConfigKey.SERVER_URL, "https://openam.example.com/am") })
+            put(JsonConfigKey.OIDC, "not-an-object")
+        }
+        val exception = assertFailsWith<JsonConfigError.InvalidType> { Journey(json).getOrThrow() }
+        assertEquals(JsonConfigKey.OIDC, exception.field)
     }
 
     @Test

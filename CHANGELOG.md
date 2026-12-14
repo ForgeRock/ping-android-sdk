@@ -2,6 +2,7 @@
 
 #### Changed
 - Changed DaVinci collector regex validation to unanchored (partial) matching, aligning Android with PingOne Forms, iOS, and JavaScript. **Upgrade note:** validation is loosened: values rejected by earlier versions under unanchored patterns now pass, and a validation object without a `regex` key now passes any value where it previously rejected every non-empty value [SDKS-5602]
+- Changed the Journey JSON configuration to make the `oidc` block optional, aligning Android with iOS. **Upgrade note:** a JSON config without `oidc` now creates a Journey without the OIDC module (token management and OIDC sign-off unavailable) where it previously failed construction [SDKS-5588]
 
 ## [2.3.0]
 

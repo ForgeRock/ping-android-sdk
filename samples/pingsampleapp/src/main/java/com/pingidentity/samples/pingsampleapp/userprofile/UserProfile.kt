@@ -146,7 +146,16 @@ fun UserProfile(
                         } else if (state.journeyError != null) {
                             ErrorCard(
                                 title = "Journey Error",
-                                error = state.journeyError.toString()
+                                error = state.journeyError!!.toString()
+                            )
+                        } else if (state.journeyNoOidc) {
+                            EmptyStateCard(
+                                title = "Journey Session Active (No OIDC)",
+                                message = "You are signed in with a Journey SSO session, but the " +
+                                        "applied Journey configuration has no OIDC block, so user " +
+                                        "profile and token features are unavailable. Sign out to " +
+                                        "end the session, or apply a Journey config with an `oidc` " +
+                                        "block to enable these features.",
                             )
                         } else {
                             EmptyStateCard(
@@ -169,7 +178,7 @@ fun UserProfile(
                         } else if (state.daVinciError != null) {
                             ErrorCard(
                                 title = "DaVinci Error",
-                                error = state.daVinciError.toString()
+                                error = state.daVinciError!!.toString()
                             )
                         } else {
                             EmptyStateCard(
@@ -192,7 +201,7 @@ fun UserProfile(
                         } else if (state.oidcError != null) {
                             ErrorCard(
                                 title = "OIDC Error",
-                                error = state.oidcError.toString()
+                                error = state.oidcError!!.toString()
                             )
                         } else {
                             EmptyStateCard(
@@ -216,7 +225,7 @@ fun UserProfile(
                         } else if (state.oidcRarError != null) {
                             ErrorCard(
                                 title = "OIDC RAR Error",
-                                error = state.oidcRarError.toString()
+                                error = state.oidcRarError!!.toString()
                             )
                         } else {
                             EmptyStateCard(
@@ -240,7 +249,7 @@ fun UserProfile(
                         } else if (state.authGrantError != null) {
                             ErrorCard(
                                 title = "Auth Grant Error",
-                                error = state.authGrantError.toString()
+                                error = state.authGrantError!!.toString()
                             )
                         } else {
                             EmptyStateCard(
@@ -357,8 +366,8 @@ private fun ErrorCard(
 private fun EmptyStateCard(
     title: String,
     message: String,
-    actionLabel: String,
-    onAction: () -> Unit
+    actionLabel: String? = null,
+    onAction: () -> Unit = {}
 ) {
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
@@ -386,11 +395,13 @@ private fun EmptyStateCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 16.dp)
             )
-            Button(
-                onClick = onAction,
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                Text(text = actionLabel)
+            actionLabel?.let {
+                Button(
+                    onClick = onAction,
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    Text(text = it)
+                }
             }
         }
     }

@@ -15,6 +15,7 @@ import com.pingidentity.journey.user
 import com.pingidentity.logger.Logger
 import com.pingidentity.logger.STANDARD
 import com.pingidentity.samples.pingsampleapp.config.journey
+import com.pingidentity.oidc.module.Oidc
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -326,6 +327,8 @@ class DeviceManagementViewModel(
     }
 
     private suspend fun buildDeviceClient(): DeviceClient? {
+        // No OIDC module means there can be no OIDC user. Do not hide unrelated failures.
+        if (journey?.config?.modules?.none { it.module == Oidc } == true) return null
         val user = journey?.user() ?: return null
         return DeviceClient {
             ssoTokenString = user.session().value

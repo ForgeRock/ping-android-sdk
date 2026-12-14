@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.ViewModel
@@ -20,6 +21,7 @@ import com.pingidentity.android.ContextProvider
 import com.pingidentity.davinci.DaVinci
 import com.pingidentity.davinci.plugin.DaVinci
 import com.pingidentity.journey.Journey
+import com.pingidentity.journey.module.session
 import com.pingidentity.logger.CONSOLE
 import com.pingidentity.logger.Logger
 import com.pingidentity.logger.NONE
@@ -129,9 +131,11 @@ internal data class AssetConfigs(
  * - `"journey"` key present → adds a [JourneyConfigState]
  * - `"oidc.openId"` key present → adds a [DeviceAuthConfigState]
  * - No `"journey"` key → adds a DaVinci [OidcConfigState]
- * - A Web [OidcConfigState] config will always be added.
+ * - An `"oidc"` block present → adds a Web [OidcConfigState]
  *
- * Files that do not contain an `"oidc"` object are silently skipped.
+ * The `"oidc"` block is optional for Journey configs (SDKS-5588): a file with only a
+ * `"journey"` block loads as a Journey config without OIDC features. Files that contain
+ * neither block are silently skipped.
  * Any parse error for an individual file is silently ignored; other files are still processed.
  *
  * @return [AssetConfigs] containing the parsed configs grouped by type.
@@ -155,18 +159,20 @@ internal fun loadAssetConfigs(): AssetConfigs {
             ).jsonObject
 
             val isDaVinci = root.contains("journey").not()
-            val oidc = root["oidc"]?.jsonObject ?: return@runCatching
             val journeyObj = root["journey"]?.jsonObject
-            val openIdObj = oidc["openId"]?.jsonObject
+            val oidc = root["oidc"]?.jsonObject
+            // Files with neither a journey nor an oidc block have nothing to configure
+            if (oidc == null && journeyObj == null) return@runCatching
+            val openIdObj = oidc?.get("openId")?.jsonObject
 
-            val scopes = oidc["scopes"]?.let { el ->
+            val scopes = oidc?.get("scopes")?.let { el ->
                 runCatching { el.jsonArray.joinToString(",") { it.jsonPrimitive.content } }
                     .getOrElse { el.jsonPrimitive.content }
             } ?: ""
-            val clientId = oidc.str("clientId")
-            val discoveryEndpoint = oidc.str("discoveryEndpoint")
-            val redirectUri = oidc.str("redirectUri")
-            val storageFileName = oidc["storage"]?.jsonObject?.get("fileName")?.jsonPrimitive?.content
+            val clientId = oidc?.str("clientId") ?: ""
+            val discoveryEndpoint = oidc?.str("discoveryEndpoint") ?: ""
+            val redirectUri = oidc?.str("redirectUri") ?: ""
+            val storageFileName = oidc?.get("storage")?.jsonObject?.get("fileName")?.jsonPrimitive?.content
             val log = root.str("log").takeIf { it.isNotEmpty() }
 
             if (journeyObj != null) journey.add(JourneyConfigState(
@@ -178,7 +184,7 @@ internal fun loadAssetConfigs(): AssetConfigs {
                 scopes = scopes,
                 redirectUri = redirectUri,
                 display = displayName,
-                par = oidc["par"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
+                par = oidc?.get("par")?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
                 storageFileName = storageFileName,
                 log = log,
             ))
@@ -187,7 +193,7 @@ internal fun loadAssetConfigs(): AssetConfigs {
                 discoveryEndpoint = discoveryEndpoint,
                 scopes = scopes,
                 display = displayName,
-                acrValues = oidc.str("acrValues"),
+                acrValues = oidc?.str("acrValues") ?: "",
                 authorizationEndpoint = openIdObj?.str("authorizationEndpoint") ?: "",
                 tokenEndpoint = openIdObj?.str("tokenEndpoint") ?: "",
                 userInfoEndpoint = openIdObj?.str("userInfoEndpoint") ?: "",
@@ -202,11 +208,11 @@ internal fun loadAssetConfigs(): AssetConfigs {
                 scopes = scopes,
                 redirectUri = redirectUri,
                 display = displayName,
-                arcValue = oidc.str("acrValues"),
+                arcValue = oidc?.str("acrValues") ?: "",
                 log = log,
             ))
 
-            web.add(OidcConfigState(
+            if (oidc != null) web.add(OidcConfigState(
                 clientId = clientId,
                 discoveryEndpoint = discoveryEndpoint,
                 scopes = scopes,
@@ -228,6 +234,17 @@ internal fun loadAssetConfigs(): AssetConfigs {
 // ---------------------------------------------------------------------------
 
 var journey: Journey? = null
+
+/**
+ * The Journey instance when it has an SSO session but no OIDC module, otherwise null.
+ * Captured from the applied instance: no second global configuration read can describe a
+ * different Journey while its session is queried and later signed off.
+ */
+internal suspend fun ssoOnlyJourney(): Journey? {
+    val current = journey ?: return null
+    if (current.config.modules.any { it.module == Oidc }) return null
+    return current.takeIf { current.session() != null }
+}
 var oidcClient: OidcClient? = null
 var daVinci: DaVinci? = null
 var web: OidcWebClient? = null
@@ -266,15 +283,28 @@ internal fun logKeyToLogger(log: String?): Logger =
     }
 
 internal fun buildJourney(config: JourneyConfigState) {
+    // The `oidc` block is optional (SDKS-5588) and all-or-nothing: all three client details
+    // present → build with OIDC; none → build journey-only. Keying the decision off clientId
+    // alone would silently drop a config that supplies only discoveryEndpoint/redirectUri.
+    val oidcDetails = listOf(config.clientId, config.discoveryEndpoint, config.redirectUri)
+    val hasOidc = oidcDetails.all { it.isNotBlank() }
+    if (!hasOidc && oidcDetails.any { it.isNotBlank() }) {
+        Logger.STANDARD.w(
+            "Journey config '${config.display}' has partial OIDC details (clientId, " +
+                    "discoveryEndpoint and redirectUri are all required) — building without OIDC"
+        )
+    }
     Journey(
         buildJsonObject {
             put(JsonConfigKey.LOG, config.log ?: "STANDARD")
             put(JsonConfigKey.JOURNEY, buildJsonObject {
                 put(JsonConfigKey.SERVER_URL, config.serverUrl)
-                put(JsonConfigKey.REALM, config.realm)
+                // Realm is optional in the JSON config; an empty string would override the
+                // SDK default ("root") and break sign-off/authenticate URLs.
+                if (config.realm.isNotBlank()) put(JsonConfigKey.REALM, config.realm)
                 if (config.cookie.isNotBlank()) put(JsonConfigKey.COOKIE_NAME, config.cookie)
             })
-            put(JsonConfigKey.OIDC, buildJsonObject {
+            if (hasOidc) put(JsonConfigKey.OIDC, buildJsonObject {
                 put(JsonConfigKey.CLIENT_ID, config.clientId)
                 put(JsonConfigKey.DISCOVERY_ENDPOINT, config.discoveryEndpoint)
                 put(JsonConfigKey.SCOPES, config.scopes.toScopesJsonArray())
@@ -289,7 +319,7 @@ internal fun buildJourney(config: JourneyConfigState) {
             journey = null
         }
     // The DSL constructor throws on invalid config instead of returning Result, so wrap it.
-    oidcClient = runCatching {
+    oidcClient = if (!hasOidc) null else runCatching {
         OidcClient {
             clientId = config.clientId
             discoveryEndpoint = config.discoveryEndpoint
@@ -451,67 +481,10 @@ internal fun buildDeviceAuthClient(config: DeviceAuthConfigState) {
 suspend fun initConfigs() {
     val prefs = ContextProvider.context.settingDataStore.data.first()
 
-    val jConfig = prefs[stringPreferencesKey("j_clientId")]?.let { clientId ->
-        JourneyConfigState(
-            serverUrl = prefs[stringPreferencesKey("j_serverUrl")] ?: "",
-            realm = prefs[stringPreferencesKey("j_realm")] ?: "",
-            cookie = prefs[stringPreferencesKey("j_cookie")] ?: "",
-            clientId = clientId,
-            discoveryEndpoint = prefs[stringPreferencesKey("j_discoveryEndpoint")] ?: "",
-            scopes = prefs[stringPreferencesKey("j_scopes")] ?: "",
-            redirectUri = prefs[stringPreferencesKey("j_redirectUri")] ?: "",
-            display = prefs[stringPreferencesKey("j_display")] ?: "",
-            par = prefs[stringPreferencesKey("j_par")]?.toBooleanStrictOrNull() ?: false,
-            storageFileName = prefs[stringPreferencesKey("j_storageFileName")],
-            log = prefs[stringPreferencesKey("j_log")],
-        )
-    }
-
-    val dvConfig = prefs[stringPreferencesKey("dv_clientId")]?.let { clientId ->
-        OidcConfigState(
-            clientId = clientId,
-            discoveryEndpoint = prefs[stringPreferencesKey("dv_discoveryEndpoint")] ?: "",
-            scopes = prefs[stringPreferencesKey("dv_scopes")] ?: "",
-            redirectUri = prefs[stringPreferencesKey("dv_redirectUri")] ?: "",
-            display = prefs[stringPreferencesKey("dv_display")] ?: "",
-            arcValue = prefs[stringPreferencesKey("dv_arcValue")] ?: "",
-            log = prefs[stringPreferencesKey("dv_log")],
-        )
-    }
-
-    val wConfig = prefs[stringPreferencesKey("w_clientId")]?.let { clientId ->
-        OidcConfigState(
-            clientId = clientId,
-            discoveryEndpoint = prefs[stringPreferencesKey("w_discoveryEndpoint")] ?: "",
-            scopes = prefs[stringPreferencesKey("w_scopes")] ?: "",
-            redirectUri = prefs[stringPreferencesKey("w_redirectUri")] ?: "",
-            display = prefs[stringPreferencesKey("w_display")] ?: "",
-            arcValue = prefs[stringPreferencesKey("w_arcValue")] ?: "",
-            par = prefs[stringPreferencesKey("w_par")]?.toBooleanStrictOrNull() ?: false,
-            authorizationDetails = prefs[stringPreferencesKey("w_authorizationDetails")]?.let {
-                runCatching { Json.parseToJsonElement(it) }.getOrNull()
-            },
-            storageFileName = prefs[stringPreferencesKey("w_storageFileName")],
-            log = prefs[stringPreferencesKey("w_log")],
-        )
-    }
-
-    val daConfig = prefs[stringPreferencesKey("da_clientId")]?.let { clientId ->
-        DeviceAuthConfigState(
-            clientId = clientId,
-            discoveryEndpoint = prefs[stringPreferencesKey("da_discoveryEndpoint")] ?: "",
-            scopes = prefs[stringPreferencesKey("da_scopes")] ?: "",
-            display = prefs[stringPreferencesKey("da_display")] ?: "",
-            authorizationEndpoint = prefs[stringPreferencesKey("da_authorizationEndpoint")] ?: "",
-            tokenEndpoint = prefs[stringPreferencesKey("da_tokenEndpoint")] ?: "",
-            userInfoEndpoint = prefs[stringPreferencesKey("da_userInfoEndpoint")] ?: "",
-            endSessionEndpoint = prefs[stringPreferencesKey("da_endSessionEndpoint")] ?: "",
-            revocationEndpoint = prefs[stringPreferencesKey("da_revocationEndpoint")] ?: "",
-            deviceAuthorizationEndpoint = prefs[stringPreferencesKey("da_deviceAuthorizationEndpoint")] ?: "",
-            acrValues = prefs[stringPreferencesKey("da_acrValues")] ?: "",
-            log = prefs[stringPreferencesKey("da_log")],
-        )
-    }
+    val jConfig = prefs[stringPreferencesKey("j_clientId")]?.let { readAppliedJourney(prefs) }
+    val dvConfig = prefs[stringPreferencesKey("dv_clientId")]?.let { readAppliedDaVinci(prefs) }
+    val wConfig = prefs[stringPreferencesKey("w_clientId")]?.let { readAppliedWeb(prefs) }
+    val daConfig = prefs[stringPreferencesKey("da_clientId")]?.let { readAppliedDeviceAuth(prefs) }
 
     // Each builder writes to its own global; no ordering dependency.
     jConfig?.let { buildJourney(it) }
@@ -519,6 +492,65 @@ suspend fun initConfigs() {
     dvConfig?.let { buildDaVinci(it) }
     daConfig?.let { buildDeviceAuthClient(it) }
 }
+
+// ---------------------------------------------------------------------------
+// DataStore read helpers — shared by initConfigs() and the ViewModel's
+// loadApplied* functions. Each maps one persisted config snapshot to its state.
+// ---------------------------------------------------------------------------
+
+internal fun readAppliedJourney(prefs: Preferences): JourneyConfigState = JourneyConfigState(
+    serverUrl = prefs[stringPreferencesKey("j_serverUrl")] ?: "",
+    realm = prefs[stringPreferencesKey("j_realm")] ?: "",
+    cookie = prefs[stringPreferencesKey("j_cookie")] ?: "",
+    clientId = prefs[stringPreferencesKey("j_clientId")] ?: "",
+    discoveryEndpoint = prefs[stringPreferencesKey("j_discoveryEndpoint")] ?: "",
+    scopes = prefs[stringPreferencesKey("j_scopes")] ?: "",
+    redirectUri = prefs[stringPreferencesKey("j_redirectUri")] ?: "",
+    display = prefs[stringPreferencesKey("j_display")] ?: "",
+    par = prefs[stringPreferencesKey("j_par")]?.toBooleanStrictOrNull() ?: false,
+    storageFileName = prefs[stringPreferencesKey("j_storageFileName")],
+    log = prefs[stringPreferencesKey("j_log")],
+)
+
+internal fun readAppliedDaVinci(prefs: Preferences): OidcConfigState = OidcConfigState(
+    clientId = prefs[stringPreferencesKey("dv_clientId")] ?: "",
+    discoveryEndpoint = prefs[stringPreferencesKey("dv_discoveryEndpoint")] ?: "",
+    scopes = prefs[stringPreferencesKey("dv_scopes")] ?: "",
+    redirectUri = prefs[stringPreferencesKey("dv_redirectUri")] ?: "",
+    display = prefs[stringPreferencesKey("dv_display")] ?: "",
+    arcValue = prefs[stringPreferencesKey("dv_arcValue")] ?: "",
+    log = prefs[stringPreferencesKey("dv_log")],
+)
+
+internal fun readAppliedWeb(prefs: Preferences): OidcConfigState = OidcConfigState(
+    clientId = prefs[stringPreferencesKey("w_clientId")] ?: "",
+    discoveryEndpoint = prefs[stringPreferencesKey("w_discoveryEndpoint")] ?: "",
+    scopes = prefs[stringPreferencesKey("w_scopes")] ?: "",
+    redirectUri = prefs[stringPreferencesKey("w_redirectUri")] ?: "",
+    display = prefs[stringPreferencesKey("w_display")] ?: "",
+    arcValue = prefs[stringPreferencesKey("w_arcValue")] ?: "",
+    par = prefs[stringPreferencesKey("w_par")]?.toBooleanStrictOrNull() ?: false,
+    authorizationDetails = prefs[stringPreferencesKey("w_authorizationDetails")]?.let {
+        runCatching { Json.parseToJsonElement(it) }.getOrNull()
+    },
+    storageFileName = prefs[stringPreferencesKey("w_storageFileName")],
+    log = prefs[stringPreferencesKey("w_log")],
+)
+
+internal fun readAppliedDeviceAuth(prefs: Preferences): DeviceAuthConfigState = DeviceAuthConfigState(
+    clientId = prefs[stringPreferencesKey("da_clientId")] ?: "",
+    discoveryEndpoint = prefs[stringPreferencesKey("da_discoveryEndpoint")] ?: "",
+    scopes = prefs[stringPreferencesKey("da_scopes")] ?: "",
+    display = prefs[stringPreferencesKey("da_display")] ?: "",
+    authorizationEndpoint = prefs[stringPreferencesKey("da_authorizationEndpoint")] ?: "",
+    tokenEndpoint = prefs[stringPreferencesKey("da_tokenEndpoint")] ?: "",
+    userInfoEndpoint = prefs[stringPreferencesKey("da_userInfoEndpoint")] ?: "",
+    endSessionEndpoint = prefs[stringPreferencesKey("da_endSessionEndpoint")] ?: "",
+    revocationEndpoint = prefs[stringPreferencesKey("da_revocationEndpoint")] ?: "",
+    deviceAuthorizationEndpoint = prefs[stringPreferencesKey("da_deviceAuthorizationEndpoint")] ?: "",
+    acrValues = prefs[stringPreferencesKey("da_acrValues")] ?: "",
+    log = prefs[stringPreferencesKey("da_log")],
+)
 
 // ---------------------------------------------------------------------------
 // ViewModel
@@ -744,72 +776,22 @@ class EnvViewModel : ViewModel() {
 
     private suspend fun loadAppliedJourneyFromDataStore(): JourneyConfigState? {
         val prefs = ContextProvider.context.settingDataStore.data.first()
-        val clientId = prefs[stringPreferencesKey("j_clientId")] ?: return null
-        return JourneyConfigState(
-            serverUrl = prefs[stringPreferencesKey("j_serverUrl")] ?: "",
-            realm = prefs[stringPreferencesKey("j_realm")] ?: "",
-            cookie = prefs[stringPreferencesKey("j_cookie")] ?: "",
-            clientId = clientId,
-            discoveryEndpoint = prefs[stringPreferencesKey("j_discoveryEndpoint")] ?: "",
-            scopes = prefs[stringPreferencesKey("j_scopes")] ?: "",
-            redirectUri = prefs[stringPreferencesKey("j_redirectUri")] ?: "",
-            display = prefs[stringPreferencesKey("j_display")] ?: "",
-            par = prefs[stringPreferencesKey("j_par")]?.toBooleanStrictOrNull() ?: false,
-            storageFileName = prefs[stringPreferencesKey("j_storageFileName")],
-            log = prefs[stringPreferencesKey("j_log")],
-        )
+        return prefs[stringPreferencesKey("j_clientId")]?.let { readAppliedJourney(prefs) }
     }
 
     private suspend fun loadAppliedDaVinciFromDataStore(): OidcConfigState? {
         val prefs = ContextProvider.context.settingDataStore.data.first()
-        val clientId = prefs[stringPreferencesKey("dv_clientId")] ?: return null
-        return OidcConfigState(
-            clientId = clientId,
-            discoveryEndpoint = prefs[stringPreferencesKey("dv_discoveryEndpoint")] ?: "",
-            scopes = prefs[stringPreferencesKey("dv_scopes")] ?: "",
-            redirectUri = prefs[stringPreferencesKey("dv_redirectUri")] ?: "",
-            display = prefs[stringPreferencesKey("dv_display")] ?: "",
-            arcValue = prefs[stringPreferencesKey("dv_arcValue")] ?: "",
-            log = prefs[stringPreferencesKey("dv_log")],
-        )
+        return prefs[stringPreferencesKey("dv_clientId")]?.let { readAppliedDaVinci(prefs) }
     }
 
     private suspend fun loadAppliedWebFromDataStore(): OidcConfigState? {
         val prefs = ContextProvider.context.settingDataStore.data.first()
-        val clientId = prefs[stringPreferencesKey("w_clientId")] ?: return null
-        return OidcConfigState(
-            clientId = clientId,
-            discoveryEndpoint = prefs[stringPreferencesKey("w_discoveryEndpoint")] ?: "",
-            scopes = prefs[stringPreferencesKey("w_scopes")] ?: "",
-            redirectUri = prefs[stringPreferencesKey("w_redirectUri")] ?: "",
-            display = prefs[stringPreferencesKey("w_display")] ?: "",
-            arcValue = prefs[stringPreferencesKey("w_arcValue")] ?: "",
-            par = prefs[stringPreferencesKey("w_par")]?.toBooleanStrictOrNull() ?: false,
-            authorizationDetails = prefs[stringPreferencesKey("w_authorizationDetails")]?.let {
-                runCatching { Json.parseToJsonElement(it) }.getOrNull()
-            },
-            storageFileName = prefs[stringPreferencesKey("w_storageFileName")],
-            log = prefs[stringPreferencesKey("w_log")],
-        )
+        return prefs[stringPreferencesKey("w_clientId")]?.let { readAppliedWeb(prefs) }
     }
 
     private suspend fun loadAppliedDeviceAuthConfig(): DeviceAuthConfigState? {
         val prefs = ContextProvider.context.settingDataStore.data.first()
-        val clientId = prefs[stringPreferencesKey("da_clientId")] ?: return null
-        return DeviceAuthConfigState(
-            clientId = clientId,
-            discoveryEndpoint = prefs[stringPreferencesKey("da_discoveryEndpoint")] ?: "",
-            scopes = prefs[stringPreferencesKey("da_scopes")] ?: "",
-            display = prefs[stringPreferencesKey("da_display")] ?: "",
-            authorizationEndpoint = prefs[stringPreferencesKey("da_authorizationEndpoint")] ?: "",
-            tokenEndpoint = prefs[stringPreferencesKey("da_tokenEndpoint")] ?: "",
-            userInfoEndpoint = prefs[stringPreferencesKey("da_userInfoEndpoint")] ?: "",
-            endSessionEndpoint = prefs[stringPreferencesKey("da_endSessionEndpoint")] ?: "",
-            revocationEndpoint = prefs[stringPreferencesKey("da_revocationEndpoint")] ?: "",
-            deviceAuthorizationEndpoint = prefs[stringPreferencesKey("da_deviceAuthorizationEndpoint")] ?: "",
-            acrValues = prefs[stringPreferencesKey("da_acrValues")] ?: "",
-            log = prefs[stringPreferencesKey("da_log")],
-        )
+        return prefs[stringPreferencesKey("da_clientId")]?.let { readAppliedDeviceAuth(prefs) }
     }
 
     // -- DataStore: load custom configs --------------------------------------
