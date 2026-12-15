@@ -1175,6 +1175,24 @@ class JourneyTest {
     }
 
     @Test
+    fun `Journey device approval validator rejects non-ASCII hosts and malformed authorities`() {
+        listOf(
+            "https://ıdp.example.com/deviceFlow?user_code=WDJB-MJHT" to "https://idp.example.com/am",
+            "https://ıdp.example.com/deviceFlow?user_code=WDJB-MJHT" to "https://ıdp.example.com/am",
+            "https://localhost:443:/deviceFlow?user_code=WDJB-MJHT" to "https://localhost:443:/am"
+        ).forEach { (approvalUri, serverUrl) ->
+            assertNotNull(approvalUriRejection(approvalUri.toUri(), serverUrl))
+        }
+
+        assertNull(
+            approvalUriRejection(
+                "https://[::1]/deviceFlow?user_code=WDJB-MJHT".toUri(),
+                "https://[::1]/am"
+            )
+        )
+    }
+
+    @Test
     fun `Journey accepts uppercase approval host with explicit default HTTPS port`() = runTest {
         val node = completeDeviceApproval(
             approvalJourney(),

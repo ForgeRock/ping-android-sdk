@@ -56,6 +56,18 @@ val Oidc =
         }
 
         success { success ->
+            // Generic and resumed flows bypass the named-start check.
+            val approvalUri = flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE)
+            if (approvalUri != null) {
+                val serverUrl = journey.options.let {
+                    if (it.isServerUrlInitialized) it.serverUrl else null
+                }
+                approvalUriRejection(approvalUri, serverUrl)?.let { reason ->
+                    logger.w("OidcDevice: device approval rejected: $reason")
+                    throw IllegalArgumentException(reason)
+                }
+            }
+
             val successNode = SuccessNode(
                 success.input,
                 prepareUser(journey, OidcUser(journey.oidcClient()), success.session as SSOToken)
@@ -67,7 +79,7 @@ val Oidc =
             val existingSession = success.session.takeIf { it.value.isNotEmpty() } ?: journey.session() ?: success.session
 
             val response = httpClient.request {
-                url = flowContext.getValue<Uri>(VERIFICATION_URI_COMPLETE).toString()
+                url = approvalUri.toString()
                 header(ACCEPT, APPLICATION_JSON)
                 header(journey.options.cookie, existingSession.value)
                 form {
@@ -98,8 +110,8 @@ val Oidc =
 /**
  * Returns a safe structural reason when [uri] cannot receive a device approval for [serverUrl].
  * Both values must describe usable absolute HTTPS URIs with hosts; missing or malformed server
- * configuration fails closed. Hosts must match case-insensitively and effective ports must match
- * exactly, with omitted HTTPS ports treated as 443. Paths and queries are not compared.
+ * configuration fails closed. Hosts must be ASCII and match case-insensitively; effective ports
+ * must match exactly, with omitted HTTPS ports treated as 443. Paths and queries are not compared.
  * Rejection reasons never contain either URI, query data, user codes, or credentials.
  */
 internal fun approvalUriRejection(uri: Uri, serverUrl: String?): String? {
@@ -111,7 +123,10 @@ internal fun approvalUriRejection(uri: Uri, serverUrl: String?): String? {
     val approvalPort = effectiveHttpsPort(uri)
         ?: return "Device approval URI must be an absolute HTTPS URI with a valid host and port"
 
-    if (!configuredUri.host.equals(uri.host, ignoreCase = true)) {
+    if (configuredUri.host?.any { it.code > 127 } == true ||
+        uri.host?.any { it.code > 127 } == true ||
+        !configuredUri.host.equals(uri.host, ignoreCase = true)
+    ) {
         return "Device approval URI host does not match configured server"
     }
     if (serverPort != approvalPort) {
@@ -127,6 +142,8 @@ private fun effectiveHttpsPort(uri: Uri): Int? {
     val port = runCatching { uri.port }.getOrNull() ?: return null
     // Uri.port returns -1 both when the port is absent and when an explicit port cannot be parsed.
     val hostAndPort = uri.encodedAuthority.orEmpty().substringAfterLast('@')
+    // More than one colon outside brackets would put a colon inside the host.
+    if (!hostAndPort.startsWith("[") && hostAndPort.count { it == ':' } > 1) return null
     // The bracket check prevents colons inside an IPv6 host being treated as a port separator.
     val portSeparator = hostAndPort.lastIndexOf(':')
     val hasNonEmptyPortText = portSeparator > hostAndPort.lastIndexOf(']') &&

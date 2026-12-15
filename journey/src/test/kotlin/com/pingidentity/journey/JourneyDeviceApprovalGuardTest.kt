@@ -220,6 +220,23 @@ class JourneyDeviceApprovalGuardTest {
         assertIs<SuccessNode>(continueNode.complete())
     }
 
+    @Test
+    fun `resume rejects foreign approval URI before the approval POST`() = runTest {
+        val journey = approvalJourney()
+        val resumeUri = "https://localhost/am/json/authenticate?suspendedId=test".toUri()
+
+        val node = journey.resume(resumeUri) {
+            VERIFICATION_URI_COMPLETE to "https://attacker.example/deviceFlow?user_code=WDJB-MJHT".toUri()
+        }
+        val result = assertIs<ContinueNode>(node).complete()
+
+        assertApprovalRejected(result)
+        assertTrue(mockEngine.requestHistory.any {
+            it.url.encodedPath == "/am/json/realms/root/authenticate"
+        })
+        assertTrue(mockEngine.requestHistory.none { it.url.host == "attacker.example" })
+    }
+
     private fun approvalJourney(
         serverUrl: String? = "https://localhost/am",
         sessionStorage: Storage<SSOToken> = MemoryStorage(),

@@ -97,15 +97,16 @@ val journey = Journey {
 #### Approving-device URI security
 
 When an approving-device `verificationUriComplete` is supplied through the named Journey start
-options, it must be an absolute HTTPS URI whose host matches `JourneyConfig.serverUrl`
-case-insensitively and whose effective port matches exactly. An omitted HTTPS port means `443`;
-paths and query parameters need not match. Configure a custom approval domain as
-`JourneyConfig.serverUrl`. A missing, malformed, non-HTTPS, or otherwise unusable server URL fails
-closed.
+options, it must be an absolute HTTPS URI whose ASCII host matches `JourneyConfig.serverUrl`
+case-insensitively and whose effective port matches exactly. Use the ASCII (punycode) form for
+internationalized domains. An omitted HTTPS port means `443`; paths and query parameters need not
+match. Configure a custom approval domain as `JourneyConfig.serverUrl`. A missing, malformed,
+non-HTTPS, or otherwise unusable server URL fails closed.
 
 This validation is mandatory and has no opt-out. Invalid input returns a `FailureNode` whose cause
-is an `IllegalArgumentException`. Named starts reject it before initialization,
-authentication, state changes, or network traffic.
+is an `IllegalArgumentException`. Named starts reject it before initialization, authentication,
+state changes, or network traffic. The destination is also validated immediately before the
+approval POST, covering generic and resumed flows after authentication.
 
 ### Advanced Journey Configuration
 

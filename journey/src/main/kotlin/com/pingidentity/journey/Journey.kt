@@ -79,10 +79,10 @@ val <T : Any> Setup<T>.journey: Journey
 /**
  * Starts the authentication journey with the specified options.
  *
- * If [option] supplies a `verificationUriComplete`, it must be an absolute HTTPS URI whose host
- * and effective port match [JourneyConfig.serverUrl] (host comparison is case-insensitive; an
- * omitted HTTPS port is 443). [JourneyConfig.serverUrl] must also be a usable absolute HTTPS URL
- * with a host. Invalid approval input fails closed with no opt-out before initialization,
+ * If [option] supplies a `verificationUriComplete`, it must be an absolute HTTPS URI whose ASCII
+ * host and effective port match [JourneyConfig.serverUrl] (host comparison is case-insensitive;
+ * an omitted HTTPS port is 443). [JourneyConfig.serverUrl] must also be a usable absolute HTTPS
+ * URL with an ASCII host. Invalid approval input fails closed with no opt-out before initialization,
  * authentication, state changes, or network traffic. Configure custom approval domains through
  * [JourneyConfig.serverUrl].
  *
