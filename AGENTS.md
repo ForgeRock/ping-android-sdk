@@ -39,6 +39,10 @@ Run all commands from the repository root using the Gradle wrapper.
 # Single-module tests — replace <module> with the Gradle path, e.g. :davinci
 ./gradlew :<module>:testDebugUnitTestCoverage --no-daemon
 
+# Coverage of the lines you changed (needs `pipx install diff-cover==10.6.0`); also runs on PRs.
+# Settings in pyproject.toml; a new JaCoCo module needs its src/main/kotlin root added to src_roots.
+./diff-coverage.sh
+
 # Common module examples
 ./gradlew :foundation:orchestrate:testDebugUnitTestCoverage --no-daemon
 ./gradlew :foundation:oidc:testDebugUnitTestCoverage --no-daemon
@@ -63,6 +67,7 @@ The project uses GitHub Actions with the following workflows under `.github/work
 |---|---|
 | `ci.yaml` | Main pipeline — orchestrates build, unit tests, and BrowserStack E2E testing |
 | `build-and-test.yaml` | Unit tests across all modules |
+| `diff-coverage.yaml` | Coverage of the lines a PR changes (diff-cover on the unit-test JaCoCo reports); informational until `DIFF_COVERAGE_ENFORCE=true` |
 | `integration-tests.yaml` | Instrumented tests on emulators |
 | `browserstack-*-run.yaml` | Device farm testing on real Android devices (BrowserStack) — DaVinci, Journey, OATH, Push |
 | `browserstack-*-results.yaml` | BrowserStack result collection workflows |

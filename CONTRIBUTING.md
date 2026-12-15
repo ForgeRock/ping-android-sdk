@@ -71,6 +71,29 @@ Some common examples:
 
 Ensure that all existing tests pass and that you add new tests for any new functionality you introduce.
 
+### Check the coverage of the lines you changed
+
+Whole-project coverage barely moves when you add untested code, so we also check the coverage of **only the lines your change touches** ("diff coverage") with [diff-cover](https://github.com/Bachmann1234/diff_cover). The same check runs on every pull request, so run it before you push and fix what it reports.
+
+```sh
+# one-time setup (Python 3.9+)
+pipx install diff-cover==10.6.0        # or: python3 -m pip install --user diff-cover==10.6.0
+
+./diff-coverage.sh                     # unit tests of the modules you changed, then the check
+./diff-coverage.sh --no-tests          # reuse the reports of your last test run
+./diff-coverage.sh --base origin/master   # compare against another branch (default: develop)
+```
+
+It prints the file and line numbers that no unit test executed, with the code, and exits with 1 when the coverage of the changed lines is below the threshold (`fail_under` in `pyproject.toml`, currently 80%).
+
+Good to know:
+
+- It measures **unit-test** coverage (`testDebugUnitTestCoverage`). Lines that only instrumented tests exercise show up as uncovered.
+- Changed code in a module that has no unit tests at all is reported as not covered.
+- Classes excluded from the JaCoCo reports (`*Factory*`, `*Module*`, `*Component*`, ...) have no coverage data and are not counted.
+- A new module that applies the `com.pingidentity.convention.jacoco` plugin must have its `src/main/kotlin` root added to `src_roots` in `pyproject.toml`. The script refuses to run until it is, because a missing root would otherwise make the check pass without checking anything.
+- In CI the check is informational until the repository variable `DIFF_COVERAGE_ENFORCE` is set to `true`; see `.github/workflows/diff-coverage.yaml`.
+
 ## 4. Build API Reference Documentation
 
 The project uses [Dokka](https://kotlinlang.org/docs/dokka-introduction.html) to generate API reference documentation. Run the following command from the root of the project:

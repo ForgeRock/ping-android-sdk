@@ -123,15 +123,32 @@ class JacocoPlugin : Plugin<Project> {
                 "${project.layout.buildDirectory.get().asFile}/tmp/kotlin-classes/${sourcePath}"
             ) { exclude(excludedFiles) }
 
+            // AGP 9 "built-in Kotlin" compiles into
+            // intermediates/built_in_kotlinc/<variant>/compile<Variant>Kotlin/classes instead of
+            // tmp/kotlin-classes. Without this directory the report has no classes to analyse and
+            // is an empty stub, whatever the tests executed (the legacy directory above is kept
+            // for older layouts).
+            val builtInKotlinDirectories = fileTree(
+                "${project.layout.buildDirectory.get().asFile}/intermediates/built_in_kotlinc/${sourceName}/" +
+                    "compile${sourceName.replaceFirstChar { it.titlecase(Locale.ENGLISH) }}Kotlin/classes"
+            ) { exclude(excludedFiles) }
+
             val coverageSrcDirectories = listOf(
                 "src/main/java",
                 "src/$flavorName/java",
                 "src/$buildTypeName/java"
             )
 
-            classDirectories.setFrom(files(javaDirectories, kotlinDirectories))
+            // Kotlin sources, so the HTML report can show the code behind the missed lines.
+            val kotlinSrcDirectories = listOf(
+                "src/main/kotlin",
+                "src/$flavorName/kotlin",
+                "src/$buildTypeName/kotlin"
+            )
+
+            classDirectories.setFrom(files(javaDirectories, kotlinDirectories, builtInKotlinDirectories))
             additionalClassDirs.setFrom(files(coverageSrcDirectories))
-            sourceDirectories.setFrom(files(coverageSrcDirectories))
+            sourceDirectories.setFrom(files(coverageSrcDirectories, kotlinSrcDirectories))
             executionData.setFrom(files(
                 fileTree(layout.buildDirectory) { include(listOf("**/*.exec", "**/*.ec")) }
             ))

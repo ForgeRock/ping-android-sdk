@@ -78,6 +78,16 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      # See .github/workflows/build-and-test.yaml — keep io.keyless:keyless-mobile-sdk cached
+      # across dependabot edits of libs.versions.toml.
+      - name: Cache keyless-mobile-sdk artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/modules-2/files-2.1/io.keyless
+          key: keyless-mobile-sdk-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            keyless-mobile-sdk-
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -124,14 +134,22 @@ jobs:
           disable-animations: true
           script: ./gradlew --rerun-tasks connectedDebugAndroidTestCoverage --stacktrace --no-daemon --continue
 
+      # list-suites: none on purpose. dorny/test-reporter's per-suite block prepends an inline
+      # HTML anchor heading and immediately follows it with a `**N** tests were completed ...`
+      # bold line, with no blank line between them. GitHub's job-summary renderer mis-parses
+      # that sequence and renders three literal asterisks ("***") before the totals. With
+      # suites off we still get the badge, the totals line ("460 passed, 0 failed and 18
+      # skipped") and the per-file Report/Passed/Failed/Skipped/Time table — i.e. the same
+      # card shape as build-and-test. Per-test detail stays available in the workflow run and
+      # in the uploaded "integration-tests-report-*" HTML artifact.
       - name: Publish test results
         if: success() || failure()
         uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.0.0
         with:
           name: Integration tests results - API Level ${{ matrix.api-level }} - ${{ matrix.target }}
           path: '**/build/outputs/androidTest-results/**/TEST-*.xml'
-          list-suites: all
-          list-tests: failed
+          list-suites: none
+          list-tests: none
           fail-on-error: 'true'
           fail-on-empty: 'true'
           reporter: java-junit
