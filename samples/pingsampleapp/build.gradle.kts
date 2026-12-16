@@ -86,20 +86,6 @@ configurations.all {
         force(libs.play.services.basement)
         force(libs.play.services.tasks)
         force(libs.play.services.base)
-
-        // The unreleased :restore-credential project compiles against the local foundation
-        // modules, which are also pulled in transitively as released Maven artifacts by the
-        // dependencies below. Resolve them to the local projects so each namespace/class is
-        // supplied exactly once.
-        dependencySubstitution {
-            substitute(module("com.pingidentity.sdks:android")).using(project(":foundation:android"))
-            substitute(module("com.pingidentity.sdks:journey-plugin")).using(project(":foundation:journey-plugin"))
-            substitute(module("com.pingidentity.sdks:logger")).using(project(":foundation:logger"))
-            substitute(module("com.pingidentity.sdks:network")).using(project(":foundation:network"))
-            substitute(module("com.pingidentity.sdks:orchestrate")).using(project(":foundation:orchestrate"))
-            substitute(module("com.pingidentity.sdks:storage")).using(project(":foundation:storage"))
-            substitute(module("com.pingidentity.sdks:utils")).using(project(":foundation:utils"))
-        }
     }
 }
 
@@ -109,41 +95,43 @@ dependencies {
     // Version lives in gradle/libs.versions.toml (com-pingidentity-sdks) per AGENTS.md —
     // no hardcoded versions in build scripts.
     val sdkVersion = libs.versions.com.pingidentity.sdks.get()
-    implementation("com.pingidentity.sdks:android:$sdkVersion")
-    implementation("com.pingidentity.sdks:device-id:$sdkVersion")
-    implementation("com.pingidentity.sdks:device-profile:$sdkVersion")
-    implementation("com.pingidentity.sdks:device-client:$sdkVersion")
-    implementation("com.pingidentity.sdks:device-root:$sdkVersion")
-    implementation("com.pingidentity.sdks:oidc:$sdkVersion")
+    // Ping
+    implementation(project(":foundation:android"))
+    implementation(project(":foundation:device:device-id"))
+    implementation(project(":foundation:device:device-profile"))
+    implementation(project(":foundation:device:device-client"))
+    implementation(project(":foundation:device:device-root"))
+    implementation(project(":foundation:oidc"))
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
 
-    implementation("com.pingidentity.sdks:davinci:$sdkVersion")
-    implementation("com.pingidentity.sdks:journey:$sdkVersion")
-    if (recognizeEnabled) implementation("com.pingidentity.sdks:recognize:$sdkVersion")
+    implementation(project(":davinci"))
+    implementation(project(":journey"))
+    if (recognizeEnabled) implementation(project(":recognize"))
     //Protect
-    implementation("com.pingidentity.sdks:protect:$sdkVersion")
+    implementation(project(":protect"))
 
     // MFA and Binding
-    implementation("com.pingidentity.sdks:binding:$sdkVersion")
-    implementation("com.pingidentity.sdks:binding-ui:$sdkVersion")
-    implementation("com.pingidentity.sdks:binding-migration:$sdkVersion")
-    implementation("com.pingidentity.sdks:fido:$sdkVersion")
-    // Restore Credential is not yet released to Maven Central; build from local source.
-    implementation(projects.restoreCredential)
-    implementation("com.pingidentity.sdks:oath:$sdkVersion")
-    implementation("com.pingidentity.sdks:push:$sdkVersion")
-    implementation("com.pingidentity.sdks:auth-migration:$sdkVersion")
-    implementation("com.pingidentity.sdks:migration:$sdkVersion")
+    implementation(project(":mfa:binding"))
+    implementation(project(":mfa:binding-ui"))
+    implementation(project(":mfa:binding-migration"))
+    implementation(project(":mfa:fido"))
+    implementation(project(":mfa:oath"))
+    implementation(project(":mfa:push"))
+    implementation(project(":mfa:auth-migration"))
+    implementation(project(":foundation:migration"))
 
     // PingOne MFA
-    implementation("com.pingidentity.sdks:pingonemfa:$sdkVersion")
+    implementation(project(":pingonemfa"))
 
     //Application Pin
     implementation(libs.bcpkix.jdk18on)
 
+    //Restore Credential
+    implementation(project(":restore-credential"))
+
     // Recaptcha
-    implementation("com.pingidentity.sdks:recaptcha-enterprise:$sdkVersion")
+    implementation(project(":recaptcha-enterprise"))
     implementation(libs.androidx.datastore.preferences)
 
     //To enable Native Google Sign-In and Facebook Login
@@ -151,7 +139,7 @@ dependencies {
     implementation(libs.facebook.login)
 
     // Social Login
-    implementation("com.pingidentity.sdks:external-idp:$sdkVersion")
+    implementation(project(":external-idp"))
 
     // FIDO2
     //To Support nod-discoverable fido2 credential

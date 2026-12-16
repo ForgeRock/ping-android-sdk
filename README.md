@@ -59,6 +59,7 @@ secured by PingOne.
     ├── protect                               # PingOne Protect fraud signals
     ├── pingonemfa                            # PingOne MFA authentication
     ├── recaptcha-enterprise                  # reCAPTCHA Enterprise integration
+    ├── restore-credential                    # Android Restore Credentials for Journey
     └── samples                               # Sample applications
         └── pingsampleapp                     # Combined Ping sample app
 

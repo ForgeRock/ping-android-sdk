@@ -50,8 +50,7 @@ abstract class RestoreCredentialCallback internal constructor(
     override lateinit var journey: Journey
 
     protected val logger: Logger by lazy { journey.config.logger }
-    protected var supportsJsonResponse: Boolean = false
-        private set
+    private var supportsJsonResponse: Boolean = false
 
     final override fun init(name: String, value: JsonElement) {
         if (name != Constants.DATA) return

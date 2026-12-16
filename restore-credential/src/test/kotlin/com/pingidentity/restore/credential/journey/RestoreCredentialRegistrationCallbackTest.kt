@@ -14,6 +14,7 @@ import androidx.credentials.exceptions.restorecredential.CreateRestoreCredential
 import com.pingidentity.restore.credential.Constants
 import io.mockk.coEvery
 import io.mockk.coVerify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -45,6 +46,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class RestoreCredentialRegistrationCallbackTest : RestoreCredentialCallbackTest() {
     @BeforeTest
     fun setUp() = setUpCallbackTest()
@@ -439,6 +441,112 @@ internal class RestoreCredentialRegistrationCallbackTest : RestoreCredentialCall
         assertTrue(job.isCancelled)
         assertNull(result)
         assertEquals("", outcome.value)
+    }
+
+
+    @Test
+    fun `createRestoreKey maps a client that throws to a typed unknown failure`() = runTest {
+        val callback = RestoreCredentialRegistrationCallback().initialized(registrationData())
+        coEvery { client.create(any(), any()) } throws IllegalStateException("boom")
+
+        val result = callback.createRestoreKey()
+
+        assertIs<IllegalStateException>(result.exceptionOrNull())
+        assertEquals("ERROR::UnknownError:boom", outcome.value)
+    }
+
+    @Test
+    fun `createRestoreKey wraps an undecodable response in a typed parse failure`() = runTest {
+        val callback = RestoreCredentialRegistrationCallback().initialized(registrationData())
+        val response = buildJsonObject {
+            put("rawId", "raw-id")
+            putJsonObject("response") {
+                put("clientDataJSON", "!!! not base64 !!!")
+                put("attestationObject", "o2NmbXRkbm9uZQ")
+            }
+        }
+        coEvery { client.create(any(), any()) } returns Result.success(response)
+
+        val result = callback.createRestoreKey()
+
+        val failure = result.exceptionOrNull()
+        assertIs<RestoreCredentialCallbackParseException>(failure)
+        assertEquals("Invalid restore credential creation response", failure.message)
+        assertTrue(failure.cause != null)
+        assertTrue(outcome.value.startsWith("ERROR::UnknownError:"))
+    }
+
+    @Test
+    fun `init rejects pubKeyCredParams entries that are not objects`() {
+        val data = JsonObject(registrationData() + ("pubKeyCredParams" to buildJsonArray { add("public-key") }))
+
+        val error = assertFailsWith<RestoreCredentialCallbackParseException> {
+            RestoreCredentialRegistrationCallback().initialized(data)
+        }
+
+        assertEquals("Invalid public key credential parameter", error.message)
+    }
+
+    @Test
+    fun `init rejects pubKeyCredParams entries without a numeric algorithm`() {
+        listOf(
+            buildJsonObject { put("type", "public-key") },
+            buildJsonObject {
+                put("type", "public-key")
+                put("alg", "ES256")
+            },
+        ).forEach { parameter ->
+            val data = JsonObject(registrationData() + ("pubKeyCredParams" to buildJsonArray { add(parameter) }))
+
+            val error = assertFailsWith<RestoreCredentialCallbackParseException> {
+                RestoreCredentialRegistrationCallback().initialized(data)
+            }
+
+            assertEquals("Missing or invalid credential algorithm", error.message)
+        }
+    }
+
+    @Test
+    fun `init rejects an authenticatorSelection that is not an object`() {
+        val data = JsonObject(registrationData() + ("authenticatorSelection" to JsonPrimitive("platform")))
+
+        val error = assertFailsWith<RestoreCredentialCallbackParseException> {
+            RestoreCredentialRegistrationCallback().initialized(data)
+        }
+
+        assertEquals("Invalid authenticator selection", error.message)
+    }
+
+    @Test
+    fun `init rejects excluded credential descriptors that are not objects`() {
+        val data = JsonObject(registrationData() + ("excludeCredentials" to buildJsonArray { add("credential") }))
+
+        val error = assertFailsWith<RestoreCredentialCallbackParseException> {
+            RestoreCredentialRegistrationCallback().initialized(data)
+        }
+
+        assertEquals("Invalid credential descriptor", error.message)
+    }
+
+    @Test
+    fun `init rejects excluded credential id bytes that are not numbers or out of range`() {
+        listOf(JsonPrimitive("x"), JsonPrimitive(200), JsonPrimitive(-129)).forEach { invalidByte ->
+            val data = JsonObject(registrationData() + ("excludeCredentials" to buildJsonArray {
+                addJsonObject {
+                    put("type", "public-key")
+                    putJsonArray("id") {
+                        add(1)
+                        add(invalidByte)
+                    }
+                }
+            }))
+
+            val error = assertFailsWith<RestoreCredentialCallbackParseException> {
+                RestoreCredentialRegistrationCallback().initialized(data)
+            }
+
+            assertEquals("Invalid credential descriptor byte", error.message)
+        }
     }
 
 }

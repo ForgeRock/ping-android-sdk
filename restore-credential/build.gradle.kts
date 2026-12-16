@@ -15,6 +15,20 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
 }
 
+// RestoreCredentialClientTest runs under Robolectric, which loads classes through its own
+// classloader. JaCoCo skips classes without a code source unless this is enabled, which leaves
+// the client at 0% coverage.
+android {
+    testOptions {
+        unitTests.all { test ->
+            test.extensions.configure(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java) {
+                isIncludeNoLocationClasses = true
+                excludes = listOf("jdk.internal.*")
+            }
+        }
+    }
+}
+
 dependencies {
     implementation(projects.foundation.android)
     implementation(projects.foundation.journeyPlugin)

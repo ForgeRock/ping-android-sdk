@@ -206,9 +206,9 @@ class RestoreCredentialJourneyIntegrationTest {
     }
 
     @Test
-    fun `server rejection yields ErrorNode without session or token and clears on 401`() = runTest {
+    fun `server rejection yields ErrorNode without session or token and clears on 401 when enabled`() = runTest {
         scenario = Scenario.UNAUTHORIZED
-        val journey = journey()
+        val journey = journey(clearOnUnauthorized = true)
 
         val first = journey.start("restore")
         assertTrue(first is ContinueNode)
@@ -224,6 +224,23 @@ class RestoreCredentialJourneyIntegrationTest {
         assertFalse(engine.requestHistory.any { it.url.encodedPath == "/access_token" })
         // RestoreCredentialModule observed the orchestrated 401
         verifyClears(1)
+    }
+
+    @Test
+    fun `server rejection does not clear on 401 by default`() = runTest {
+        scenario = Scenario.UNAUTHORIZED
+        val journey = journey()
+
+        val first = journey.start("restore")
+        assertTrue(first is ContinueNode)
+        first.callbacks.filterIsInstance<RestoreCredentialAuthenticationCallback>().single()
+            .authenticate()
+
+        val node = first.next()
+
+        // A failed login step returns 401, which must not delete a valid restore key
+        assertTrue(node is ErrorNode)
+        verifyClears(0)
     }
 
     @Test
@@ -284,6 +301,7 @@ class RestoreCredentialJourneyIntegrationTest {
     private fun journey(
         tokenStorage: Storage<Token> = MemoryStorage(),
         sessionStorage: Storage<SSOToken> = MemoryStorage(),
+        clearOnUnauthorized: Boolean = false,
     ) = Journey {
         serverUrl = "http://localhost/am"
         logger = Logger.CONSOLE
@@ -298,7 +316,9 @@ class RestoreCredentialJourneyIntegrationTest {
         module(Session) {
             storage = { sessionStorage }
         }
-        module(RestoreCredentialModule)
+        module(RestoreCredentialModule) {
+            this.clearOnUnauthorized = clearOnUnauthorized
+        }
     }
 
     private fun io.ktor.client.engine.mock.MockRequestHandleScope.authenticate(

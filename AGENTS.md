@@ -118,6 +118,7 @@ ping
 │   └── push/                      # Push notification authentication
 ├── protect/                       # PingOne Protect fraud signals
 ├── recaptcha-enterprise/          # reCAPTCHA Enterprise integration
+├── restore-credential/            # Android Restore Credentials for Journey
 └── samples/
     └── pingsampleapp/             # Combined Ping sample application
 ```
@@ -143,6 +144,7 @@ journey   ← foundation:oidc, foundation:journey-plugin, foundation:device:devi
 external-idp            ← foundation:browser, foundation:davinci-plugin, foundation:journey-plugin
 protect                 ← foundation:davinci-plugin, foundation:journey-plugin
 recaptcha-enterprise    ← foundation:davinci-plugin, foundation:journey-plugin
+restore-credential      ← foundation:android, foundation:journey-plugin, foundation:logger, foundation:utils
 mfa:commons             ← foundation:network, foundation:logger
 mfa:oath, mfa:push      ← mfa:commons
 mfa:fido                ← mfa:commons, foundation:davinci-plugin, foundation:journey-plugin
@@ -152,7 +154,7 @@ mfa:binding-ui          ← mfa:binding  (only module allowed to import Compose)
 
 - `foundation/*` modules are the lowest layer; they have no dependency on `davinci` or `journey`.
 - Cross-cutting modules (e.g., `external-idp`, `mfa/*`) that need to hook into an orchestration flow depend on `foundation:davinci-plugin` or `foundation:journey-plugin` — never on `:davinci` or `:journey` directly. This keeps the graph acyclic.
-- Feature modules (`mfa/*`, `protect`, `recaptcha-enterprise`) sit above the plugin contracts.
+- Feature modules (`mfa/*`, `protect`, `recaptcha-enterprise`, `restore-credential`) sit above the plugin contracts.
 
 ### Extension model
 

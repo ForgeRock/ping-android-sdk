@@ -13,6 +13,7 @@ import androidx.credentials.exceptions.domerrors.InvalidStateError
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import io.mockk.coEvery
 import io.mockk.coVerify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -43,6 +44,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class RestoreCredentialAuthenticationCallbackTest : RestoreCredentialCallbackTest() {
     @BeforeTest
     fun setUp() = setUpCallbackTest()
@@ -393,6 +395,40 @@ internal class RestoreCredentialAuthenticationCallbackTest : RestoreCredentialCa
         assertTrue(job.isCancelled)
         assertNull(result)
         assertEquals("", outcome.value)
+    }
+
+
+    @Test
+    fun `authenticate maps a client that throws to a typed unknown failure`() = runTest {
+        val callback = RestoreCredentialAuthenticationCallback().initialized(authenticationData())
+        coEvery { client.retrieve(any(), any()) } throws IllegalStateException("boom")
+
+        val result = callback.authenticate()
+
+        assertIs<IllegalStateException>(result.exceptionOrNull())
+        assertEquals("ERROR::UnknownError:boom", outcome.value)
+    }
+
+    @Test
+    fun `authenticate wraps an undecodable response in a typed parse failure`() = runTest {
+        val callback = RestoreCredentialAuthenticationCallback().initialized(authenticationData())
+        val response = buildJsonObject {
+            put("rawId", "raw-id")
+            putJsonObject("response") {
+                put("clientDataJSON", "!!! not base64 !!!")
+                put("authenticatorData", "o2NmbXRkbm9uZQ")
+                put("signature", "o2NmbXRkbm9uZQ")
+            }
+        }
+        coEvery { client.retrieve(any(), any()) } returns Result.success(response)
+
+        val result = callback.authenticate()
+
+        val failure = result.exceptionOrNull()
+        assertIs<RestoreCredentialCallbackParseException>(failure)
+        assertEquals("Invalid restore credential authentication response", failure.message)
+        assertTrue(failure.cause != null)
+        assertTrue(outcome.value.startsWith("ERROR::UnknownError:"))
     }
 
 }

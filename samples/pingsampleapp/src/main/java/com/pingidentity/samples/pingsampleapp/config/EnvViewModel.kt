@@ -295,22 +295,27 @@ internal fun buildJourney(config: JourneyConfigState) {
                     "discoveryEndpoint and redirectUri are all required) — building without OIDC"
         )
     }
+    // The DSL constructor throws on invalid config instead of returning Result, so wrap it.
     runCatching {
         Journey {
             logger = logKeyToLogger(config.log)
             serverUrl = config.serverUrl
-            realm = config.realm
+            // Realm is optional; an empty string would override the SDK default ("root") and
+            // break sign-off/authenticate URLs.
+            if (config.realm.isNotBlank()) realm = config.realm
             if (config.cookie.isNotBlank()) cookie = config.cookie
-            module(JourneyOidc) {
-                clientId = config.clientId
-                discoveryEndpoint = config.discoveryEndpoint
-                scopes = config.scopes.toScopeSet()
-                redirectUri = config.redirectUri
-                display = config.display
-                par = config.par
+            if (hasOidc) {
+                module(JourneyOidc) {
+                    clientId = config.clientId
+                    discoveryEndpoint = config.discoveryEndpoint
+                    scopes = config.scopes.toScopeSet()
+                    redirectUri = config.redirectUri
+                    display = config.display
+                    par = config.par
+                }
             }
             module(RestoreCredentialModule) {
-               clearOnUnauthorized = false
+                clearOnUnauthorized = false
             }
         }
     }.onSuccess { journey = it }
@@ -318,7 +323,6 @@ internal fun buildJourney(config: JourneyConfigState) {
             Logger.STANDARD.d("Failed to create Journey instance: ${it.message}")
             journey = null
         }
-    // The DSL constructor throws on invalid config instead of returning Result, so wrap it.
     oidcClient = if (!hasOidc) null else runCatching {
         OidcClient {
             clientId = config.clientId

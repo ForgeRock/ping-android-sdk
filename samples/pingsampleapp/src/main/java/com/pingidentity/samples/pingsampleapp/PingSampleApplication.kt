@@ -1,6 +1,5 @@
 /*
- * Copyright (c) 2026 - 2026 Ping Identity Corporation. All rights reserved.
- *
+ * Copyright (c) 2026 Ping Identity Corporation. All rights reserved.
  * This software may be modified and distributed under the terms
  * of the MIT license. See the LICENSE file for details.
  */
@@ -142,7 +141,7 @@ class PingSampleApplication : Application() {
 
         } catch (e: Exception) {
             diagnosticLogger.e("Failed to initialize SDK clients", e)
-            Logger.logger.e("Failed to initialize SDK clients", e)
+            throw e
         }
     }
 
@@ -225,7 +224,7 @@ class PingSampleApplication : Application() {
             diagnosticLogger.i("PingSampleApplication: Managers initialized")
         } catch (e: Exception) {
             diagnosticLogger.e("Failed to initialize managers", e)
-            Logger.logger.e("Failed to initialize managers", e)
+            throw e
         }
     }
 
@@ -261,7 +260,7 @@ class PingSampleApplication : Application() {
             diagnosticLogger.i("PingSampleApplication: SDK initialization complete")
         } catch (e: Exception) {
             diagnosticLogger.e("Failed to initialize ViewModel", e)
-            Logger.logger.e("Failed to initialize ViewModel", e)
+            throw e
         }
     }
 
