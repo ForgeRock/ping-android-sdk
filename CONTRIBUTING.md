@@ -71,6 +71,12 @@ Some common examples:
 
 Ensure that all existing tests pass and that you add new tests for any new functionality you introduce.
 
+### Review overall coverage in CI
+
+Every successful **Build and test** job appends a **Code coverage** card to its GitHub Actions summary. It shows overall line coverage and an expandable per-module table using the existing `testDebugUnitTest-test-coverage.xml` JaCoCo reports. Overall coverage is weighted by executable lines, not an average of module percentages.
+
+The card covers JVM unit and Robolectric tests only; emulator instrumented tests and BrowserStack tests are not included. Modules without executable coverage are shown as N/A rather than 0%. If private registry credentials are unavailable, the optional `recognize` module is shown as excluded instead of affecting the totals.
+
 ### Check the coverage of the lines you changed
 
 Whole-project coverage barely moves when you add untested code, so we also check the coverage of **only the lines your change touches** ("diff coverage") with [diff-cover](https://github.com/Bachmann1234/diff_cover). The same check runs on every pull request, so run it before you push and fix what it reports.

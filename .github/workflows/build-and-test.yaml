@@ -62,6 +62,15 @@ jobs:
       - name: Test tenant-user script
         run: node --test .github/scripts/tenant-user.test.mjs
 
+      - name: Test coverage summary renderer
+        run: |
+          # /run-ci can execute this workflow with an older PR head that predates the renderer.
+          if [ ! -f .github/scripts/tests/test_render_coverage_summary.py ]; then
+            echo "::notice::Coverage summary renderer tests are absent from this revision; skipping."
+            exit 0
+          fi
+          python3 -I -B -m unittest discover -s .github/scripts/tests -p 'test_*.py'
+
       # Setup JDK and cache and restore dependencies.
       - name: Setup JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -89,14 +98,17 @@ jobs:
       # this runner and could read the token out of gradle.properties, so fork heads get none —
       # the :recognize module then stays excluded, as for any build without the token.
       - name: Append Cloudsmith Recognize token to gradle.properties
+        id: recognize-config
         if: (inputs.head_repo || github.event.pull_request.head.repo.full_name) == github.repository
         env:
           CLOUDSMITH_TOKEN_RECOGNIZE: ${{ secrets.CLOUDSMITH_TOKEN_RECOGNIZE }}
         run: |
           if [ -n "$CLOUDSMITH_TOKEN_RECOGNIZE" ]; then
             printf '\ncloudsmithTokenRecognize=%s\n' "$CLOUDSMITH_TOKEN_RECOGNIZE" >> gradle.properties
+            echo "module_enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "CLOUDSMITH_TOKEN_RECOGNIZE not set — :recognize module stays excluded"
+            echo "module_enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
       # Execute all unit tests from all modules
@@ -118,8 +130,37 @@ jobs:
           fail-on-empty: 'true'
           reporter: java-junit
 
-      # Diff-coverage summary card, placed immediately after the "Unit tests results" card
-      # on this job's summary page (SDKS-5548). The authoritative GATE still runs in the
+      # Overall and per-module unit-test coverage from the same JaCoCo XML reports used by
+      # Codecov and diff-cover. This is presentation only: a renderer failure must never change
+      # the unit-test result or prevent the downstream BrowserStack jobs from starting.
+      - name: Append coverage summary
+        if: always()
+        continue-on-error: true
+        env:
+          RECOGNIZE_MODULE_ENABLED: ${{ steps.recognize-config.outputs.module_enabled }}
+        run: |
+          if [ ! -f .github/scripts/render_coverage_summary.py ]; then
+            printf '%s\n' '## Code coverage' '' \
+              '_Coverage summary unavailable: the renderer is absent from this revision._' \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "${{ job.status }}" != "success" ]; then
+            printf '%s\n' '## Code coverage' '' \
+              '_Coverage summary unavailable: unit tests did not complete successfully._' \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$RECOGNIZE_MODULE_ENABLED" in
+            true) recognize_status=included ;;
+            # Fork PRs skip the credential step entirely, which also excludes :recognize.
+            *) recognize_status=excluded ;;
+          esac
+          python3 -I -B .github/scripts/render_coverage_summary.py . \
+            --recognize-status "$recognize_status" >> "$GITHUB_STEP_SUMMARY"
+
+      # Diff-coverage summary card follows the overall coverage card on this job's summary
+      # page (SDKS-5548). The authoritative GATE still runs in the
       # separate "Diff coverage" job (.github/workflows/diff-coverage.yaml), which installs
       # diff-cover from a trusted base checkout so a fork PR cannot alter the gate. This step
       # only renders an informational card from the JaCoCo XMLs the unit tests just produced in

@@ -66,7 +66,7 @@ The project uses GitHub Actions with the following workflows under `.github/work
 | Workflow | Purpose |
 |---|---|
 | `ci.yaml` | Main pipeline — orchestrates build, unit tests, and BrowserStack E2E testing |
-| `build-and-test.yaml` | Unit tests across all modules |
+| `build-and-test.yaml` | Unit tests across all modules, with an overall/per-module JaCoCo line-coverage card in the job summary |
 | `diff-coverage.yaml` | Coverage of the lines a PR changes (diff-cover on the unit-test JaCoCo reports); informational until `DIFF_COVERAGE_ENFORCE=true` |
 | `integration-tests.yaml` | Instrumented tests on emulators |
 | `browserstack-*-run.yaml` | Device farm testing on real Android devices (BrowserStack) — DaVinci, Journey, OATH, Push |
