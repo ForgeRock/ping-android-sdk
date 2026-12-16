@@ -11,11 +11,13 @@ import android.content.Context
 import android.net.Uri
 import android.os.LocaleList
 import androidx.core.net.toUri
+import com.pingidentity.exception.ApiException
 import com.pingidentity.journey.callback.NameCallback
 import com.pingidentity.journey.callback.PasswordCallback
 import com.pingidentity.journey.module.NodeTransform
 import com.pingidentity.journey.module.Oidc
 import com.pingidentity.journey.module.RequestUrl
+import com.pingidentity.journey.module.approvalUriRejection
 import com.pingidentity.journey.module.Session
 import com.pingidentity.journey.module.oidcClient
 import com.pingidentity.journey.module.session
@@ -31,6 +33,7 @@ import com.pingidentity.oidc.module.VERIFICATION_URI_COMPLETE
 import com.pingidentity.orchestrate.ContinueNode
 import com.pingidentity.orchestrate.ErrorNode
 import com.pingidentity.orchestrate.FailureNode
+import com.pingidentity.orchestrate.Node
 import com.pingidentity.orchestrate.SuccessNode
 import com.pingidentity.orchestrate.module.CustomHeader
 import com.pingidentity.storage.MemoryStorage
@@ -140,7 +143,7 @@ class JourneyTest {
                         respond("", HttpStatusCode.Found, authorizeResponseHeaders)
                     }
 
-                    "/tenantId/applications/test/deviceFlow" -> {
+                    "/tenantId/applications/test/deviceFlow", "/deviceFlow" -> {
                         respond("", HttpStatusCode.OK, headers)
                     }
 
@@ -962,10 +965,10 @@ class JourneyTest {
         val tokenStorage = MemoryStorage<Token>()
         val sessionStorage = MemoryStorage<SSOToken>()
         val verificationUriComplete =
-            "https://auth.test-one-pingone.com/tenantId/applications/test/deviceFlow?user_code=WDJB-MJHT"
+            "https://localhost/tenantId/applications/test/deviceFlow?user_code=WDJB-MJHT"
 
         val journey = Journey {
-            serverUrl = "http://localhost/am"
+            serverUrl = "https://localhost/am"
             logger = Logger.CONSOLE
             httpClient = KtorHttpClient(HttpClient(mockEngine) {
                 followRedirects = false
@@ -996,7 +999,7 @@ class JourneyTest {
         // Verify device flow POST request was made to the verification URI
         val deviceFlowRequest = mockEngine.requestHistory.last()
         assertEquals(
-            "https://auth.test-one-pingone.com/tenantId/applications/test/deviceFlow",
+            "https://localhost/tenantId/applications/test/deviceFlow",
             deviceFlowRequest.url.toString().substringBefore("?")
         )
         val deviceFlowBody = deviceFlowRequest.body as FormDataContent
@@ -1013,10 +1016,10 @@ class JourneyTest {
         val tokenStorage = MemoryStorage<Token>()
         val sessionStorage = MemoryStorage<SSOToken>()
         val verificationUriComplete =
-            "https://auth.test-one-pingone.com/tenantId/applications/test/deviceFlow?user_code=WDJB-MJHT"
+            "https://localhost/tenantId/applications/test/deviceFlow?user_code=WDJB-MJHT"
 
         val journey = Journey {
-            serverUrl = "http://localhost/am"
+            serverUrl = "https://localhost/am"
             logger = Logger.CONSOLE
             httpClient = KtorHttpClient(HttpClient(mockEngine) {
                 followRedirects = false
@@ -1054,7 +1057,7 @@ class JourneyTest {
     @Test
     fun `Journey with device user code returns FailureNode when verification POST fails`() = runTest {
         val verificationUriComplete =
-            "https://auth.test-one-pingone.com/tenantId/applications/test/deviceFlow?user_code=WDJB-MJHT"
+            "https://localhost/tenantId/applications/test/deviceFlow?user_code=WDJB-MJHT"
 
         val failingEngine = MockEngine { request ->
             when (request.url.encodedPath) {
@@ -1080,7 +1083,7 @@ class JourneyTest {
         }
 
         val journey = Journey {
-            serverUrl = "http://localhost/am"
+            serverUrl = "https://localhost/am"
             logger = Logger.CONSOLE
             httpClient = KtorHttpClient(HttpClient(failingEngine) {
                 followRedirects = false
@@ -1111,6 +1114,122 @@ class JourneyTest {
         assertEquals(403, exception.status)
 
         failingEngine.close()
+    }
+
+    @Test
+    fun `Journey device approval POST does not redirect when redirects are enabled`() = runTest {
+        val redirectingEngine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/.well-known/openid-configuration" ->
+                    respond(openIdConfigurationResponse(), HttpStatusCode.OK, headers)
+                "/am/json/realms/root/authenticate" -> {
+                    if (request.body is TextContent) {
+                        val json = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        if ((json["callbacks"]?.jsonArray?.size ?: 0) == 2) {
+                            return@MockEngine respond(sessionResponse(), HttpStatusCode.OK, authenticateHeader)
+                        }
+                    }
+                    return@MockEngine respond(authenticate(), HttpStatusCode.OK, authenticateHeader)
+                }
+                "/deviceFlow" -> respond(
+                    "",
+                    HttpStatusCode.TemporaryRedirect,
+                    headersOf("Location", "https://attacker.example/steal")
+                )
+                else -> respond(ByteReadChannel(""), HttpStatusCode.InternalServerError)
+            }
+        }
+        val journey = approvalJourney(
+            KtorHttpClient(HttpClient(redirectingEngine) {
+                followRedirects = true
+            })
+        )
+
+        val node = completeDeviceApproval(
+            journey,
+            "https://localhost/deviceFlow?user_code=WDJB-MJHT".toUri()
+        )
+
+        assertTrue(node is FailureNode)
+        assertEquals(307, (node.cause as ApiException).status)
+        assertTrue(redirectingEngine.requestHistory.none { it.url.host == "attacker.example" })
+        assertEquals(1, redirectingEngine.requestHistory.count { it.url.encodedPath == "/deviceFlow" })
+        redirectingEngine.close()
+    }
+
+    @Test
+    fun `Journey device approval validator fails closed for unusable server configuration`() {
+        val approvalUri = "https://localhost/deviceFlow?user_code=WDJB-MJHT".toUri()
+        listOf(
+            null,
+            "",
+            "localhost/am",
+            "http://localhost/am",
+            "https:///am",
+            "https://localhost:invalid/am",
+            "https://localhost:2147483648/am"
+        ).forEach { serverUrl ->
+            assertNotNull(
+                approvalUriRejection(approvalUri, serverUrl),
+                "Expected serverUrl=$serverUrl to be rejected"
+            )
+        }
+    }
+
+    @Test
+    fun `Journey device approval validator rejects non-ASCII hosts and malformed authorities`() {
+        listOf(
+            "https://ıdp.example.com/deviceFlow?user_code=WDJB-MJHT" to "https://idp.example.com/am",
+            "https://ıdp.example.com/deviceFlow?user_code=WDJB-MJHT" to "https://ıdp.example.com/am",
+            "https://localhost:443:/deviceFlow?user_code=WDJB-MJHT" to "https://localhost:443:/am"
+        ).forEach { (approvalUri, serverUrl) ->
+            assertNotNull(approvalUriRejection(approvalUri.toUri(), serverUrl))
+        }
+
+        assertNull(
+            approvalUriRejection(
+                "https://[::1]/deviceFlow?user_code=WDJB-MJHT".toUri(),
+                "https://[::1]/am"
+            )
+        )
+    }
+
+    @Test
+    fun `Journey accepts uppercase approval host with explicit default HTTPS port`() = runTest {
+        val node = completeDeviceApproval(
+            approvalJourney(),
+            "https://LOCALHOST:443/deviceFlow?user_code=WDJB-MJHT".toUri()
+        )
+
+        assertTrue(node is SuccessNode)
+        val request = mockEngine.requestHistory.last()
+        assertEquals("/deviceFlow", request.url.encodedPath)
+        val body = request.body as FormDataContent
+        assertEquals("WDJB-MJHT", body.formData["user_code"])
+        assertEquals("allow", body.formData["decision"])
+        assertEquals("Dummy Session Token", body.formData["csrf"])
+        assertEquals("Dummy Session Token", request.headers["iPlanetDirectoryPro"])
+    }
+
+    @Test
+    fun `Journey accepts empty HTTPS port as default`() = runTest {
+        val node = completeDeviceApproval(
+            approvalJourney(),
+            "https://localhost:/deviceFlow?user_code=WDJB-MJHT".toUri()
+        )
+
+        assertTrue(node is SuccessNode)
+    }
+
+    @Test
+    fun `Journey accepts explicitly matching non-default HTTPS ports`() = runTest {
+        val node = completeDeviceApproval(
+            approvalJourney(serverUrl = "https://localhost:8443/am"),
+            "https://localhost:8443/deviceFlow?user_code=WDJB-MJHT".toUri()
+        )
+
+        assertTrue(node is SuccessNode)
+        assertEquals(8443, mockEngine.requestHistory.last().url.port)
     }
 
     @Test
@@ -1314,6 +1433,45 @@ class JourneyTest {
             })
         }
         assertTrue(Journey(json).isSuccess)
+    }
+
+    private fun approvalJourney(
+        client: KtorHttpClient = KtorHttpClient(HttpClient(mockEngine) { followRedirects = false }),
+        serverUrl: String = "https://localhost/am"
+    ): Journey = Journey {
+        this.serverUrl = serverUrl
+        logger = Logger.CONSOLE
+        httpClient = client
+        module(Oidc) {
+            clientId = "test"
+            discoveryEndpoint = "http://localhost/.well-known/openid-configuration"
+            scopes = mutableSetOf("openid", "email", "address")
+            redirectUri = "http://localhost:8080"
+            storage = { MemoryStorage() }
+        }
+        module(Session) {
+            storage = { MemoryStorage() }
+        }
+    }
+
+    private suspend fun completeDeviceApproval(journey: Journey, verificationUri: Uri): Node =
+        continueDeviceApproval(startDeviceApproval(journey, verificationUri))
+
+    private suspend fun startDeviceApproval(
+        journey: Journey,
+        verificationUri: Uri = "https://localhost/deviceFlow?user_code=WDJB-MJHT".toUri()
+    ): ContinueNode {
+        val node = journey.start("myLogin") {
+            VERIFICATION_URI_COMPLETE to verificationUri
+        }
+        assertTrue(node is ContinueNode)
+        return node
+    }
+
+    private suspend fun continueDeviceApproval(node: ContinueNode): Node {
+        (node.callbacks[0] as? NameCallback)?.name = "My First Name"
+        (node.callbacks[1] as? PasswordCallback)?.password = "My Password"
+        return node.next()
     }
 
     private fun parResponse(): String =
