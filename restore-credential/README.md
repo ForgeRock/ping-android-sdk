@@ -110,7 +110,7 @@ val journey = Journey {
     serverUrl = "https://openam.example.com/am"
     realm = "alpha"
     module(RestoreCredentialModule) {
-        clearOnUnauthorized = true // default
+        clearOnUnauthorized = false // default; see below
     }
 }
 ```
@@ -119,10 +119,11 @@ The module clears the restore key:
 
 - **On sign-off.** `journey.signOff()` always clears the key before the sign-off request is sent. This does
   not depend on `clearOnUnauthorized`.
-- **On HTTP 401.** When `clearOnUnauthorized` is `true` (the default), any 401 response observed on
+- **On HTTP 401 (opt-in).** When `clearOnUnauthorized` is `true`, any 401 response observed on
   orchestrated traffic clears the key. This includes a 401 returned for a failed login, such as a wrong
-  password or a rejected restore assertion, not only an expired session. Set `clearOnUnauthorized = false` if
-  you do not want a failed login attempt to remove the restore key.
+  password or a rejected restore assertion, not only an expired session. It is `false` by default so a
+  mistyped password does not remove the restore key; enable it only if 401s on your traffic reliably mean
+  the session has ended.
 
 Clearing is best effort: a failure is logged without sensitive data and never blocks or replaces the result of
 the sign-off or of the response being processed. Only traffic that flows through the Journey is observed;

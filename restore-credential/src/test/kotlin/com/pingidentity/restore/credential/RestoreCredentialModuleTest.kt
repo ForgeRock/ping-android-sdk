@@ -81,14 +81,14 @@ class RestoreCredentialModuleTest {
     }
 
     @Test
-    fun `default config clears on unauthorized`() {
-        assertTrue(RestoreCredentialConfig().clearOnUnauthorized)
+    fun `default config does not clear on unauthorized`() {
+        assertFalse(RestoreCredentialConfig().clearOnUnauthorized)
     }
 
     @Test
     fun `401 response clears restore credential once`() = runTest {
         status = HttpStatusCode.Unauthorized
-        val node = workflow().start()
+        val node = workflow(clearOnUnauthorized = true).start()
 
         assertIs<SuccessNode>(node)
         coVerify(exactly = 1) { restoreClient.clear() }
@@ -96,12 +96,20 @@ class RestoreCredentialModuleTest {
 
     @Test
     fun `non 401 responses do not clear restore credential`() = runTest {
-        val workflow = workflow()
+        val workflow = workflow(clearOnUnauthorized = true)
         listOf(HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.InternalServerError)
             .forEach {
                 status = it
                 workflow.start()
             }
+
+        coVerify(exactly = 0) { restoreClient.clear() }
+    }
+
+    @Test
+    fun `default workflow does not clear on 401`() = runTest {
+        status = HttpStatusCode.Unauthorized
+        workflow().start()
 
         coVerify(exactly = 0) { restoreClient.clear() }
     }
@@ -119,7 +127,7 @@ class RestoreCredentialModuleTest {
         status = HttpStatusCode.Unauthorized
         coEvery { restoreClient.clear() } returns Result.failure(IllegalStateException("boom"))
 
-        val node = workflow().start()
+        val node = workflow(clearOnUnauthorized = true).start()
 
         assertIs<SuccessNode>(node)
         coVerify(exactly = 1) { restoreClient.clear() }

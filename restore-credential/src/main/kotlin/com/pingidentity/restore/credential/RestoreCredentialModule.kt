@@ -19,8 +19,10 @@ private const val HTTP_UNAUTHORIZED = 401
  * Workflow module that removes the device's restore credential when the session ends.
  *
  * - On sign-off the restore credential is always cleared before the sign-off request is sent.
- * - When [RestoreCredentialConfig.clearOnUnauthorized] is enabled (default), an HTTP 401 observed
- *   on orchestrated traffic also clears the restore credential.
+ * - When [RestoreCredentialConfig.clearOnUnauthorized] is enabled (disabled by default), an HTTP
+ *   401 observed on orchestrated traffic also clears the restore credential. Journey servers
+ *   commonly answer a failed login step with 401, so enabling it can remove the key after a
+ *   mistyped password.
  *
  * Clearing is best-effort: a failure is logged without sensitive data and never blocks or
  * replaces the result of sign-off. Coroutine cancellation is always propagated.
@@ -56,9 +58,12 @@ val RestoreCredentialModule: Module<RestoreCredentialConfig> =
 class RestoreCredentialConfig {
     /**
      * Whether to clear the restore credential when an orchestrated response has HTTP status 401.
-     * Default is `true`. Sign-off always clears regardless of this setting.
+     * Default is `false`: Journey servers commonly return 401 for a failed login step (such as a wrong
+     * password or a rejected restore assertion), which would otherwise delete a valid restore key.
+     * Enable only when 401s on your orchestrated traffic reliably mean the session has ended.
+     * Sign-off always clears regardless of this setting.
      */
-    var clearOnUnauthorized: Boolean = true
+    var clearOnUnauthorized: Boolean = false
 
     /** Client used to clear the restore credential, defaults to a client using the workflow logger. */
     internal var client: RestoreCredentialClient? = null

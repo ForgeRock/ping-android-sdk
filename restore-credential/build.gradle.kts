@@ -24,7 +24,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.startup.runtime)
     // Restore request customizers expose AndroidX Credential Manager types.
-    implementation(libs.androidx.credentials)
+    api(libs.androidx.credentials)
     implementation(libs.play.services.auth)
 
     testImplementation(libs.kotlin.test.junit)
