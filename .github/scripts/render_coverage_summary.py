@@ -9,6 +9,7 @@
 """Render per-module JaCoCo unit-test line coverage as a GitHub job summary."""
 
 import argparse
+import json
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -141,6 +142,20 @@ def build_summary(root, recognize_status="unknown"):
     return "\n".join(lines) + "\n"
 
 
+def read_recognize_status(metadata_file):
+    """Read producer-supplied build metadata; older artifacts simply have no status."""
+    if metadata_file is None or not metadata_file.is_file():
+        return "unknown"
+    with metadata_file.open(encoding="utf-8") as source:
+        metadata = json.load(source)
+    if not isinstance(metadata, dict):
+        raise ValueError("Coverage metadata must be a JSON object")
+    status = metadata.get("recognize_status")
+    if status not in {"included", "excluded"}:
+        raise ValueError("Coverage metadata has an invalid recognize_status")
+    return status
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("coverage_root", nargs="?", type=Path, default=Path("."))
@@ -150,9 +165,17 @@ def main(argv=None):
         default="unknown",
         help="whether the optional Recognize module was part of the Gradle build",
     )
+    parser.add_argument(
+        "--metadata",
+        type=Path,
+        help="coverage-metadata.json from the coverage-report artifact",
+    )
     args = parser.parse_args(argv)
     try:
-        sys.stdout.write(build_summary(args.coverage_root, args.recognize_status))
+        recognize_status = args.recognize_status
+        if recognize_status == "unknown":
+            recognize_status = read_recognize_status(args.metadata)
+        sys.stdout.write(build_summary(args.coverage_root, recognize_status))
     except (OSError, ValueError, ET.ParseError) as error:
         message = " ".join(str(error).splitlines())
         sys.stdout.write(f"## Code coverage\n\n_Coverage summary unavailable: {message}_\n")

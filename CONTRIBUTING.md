@@ -73,9 +73,9 @@ Ensure that all existing tests pass and that you add new tests for any new funct
 
 ### Review overall coverage in CI
 
-Every successful **Build and test** job appends a **Code coverage** card to its GitHub Actions summary. It shows overall line coverage and an expandable per-module table using the existing `testDebugUnitTest-test-coverage.xml` JaCoCo reports. Overall coverage is weighted by executable lines, not an average of module percentages.
+Every successful **Diff Coverage** job on a pull request appends a **Code coverage** card to its GitHub Actions summary, ahead of the changed-line result. It shows overall line coverage and an expandable per-module table using the `testDebugUnitTest-test-coverage.xml` JaCoCo reports produced by **Build and test**. Overall coverage is weighted by executable lines, not an average of module percentages. Because the Diff Coverage workflow currently runs only for pull requests, branch-push runs do not display this card.
 
-The card covers JVM unit and Robolectric tests only; emulator instrumented tests and BrowserStack tests are not included. Modules without executable coverage are shown as N/A rather than 0%. If private registry credentials are unavailable, the optional `recognize` module is shown as excluded instead of affecting the totals.
+The card covers JVM unit and Robolectric tests only; emulator instrumented tests and BrowserStack tests are not included. Modules without executable coverage are shown as N/A rather than 0%. The coverage artifact records whether the optional `recognize` module was built, so a lack of private registry credentials is shown as an exclusion rather than affecting the totals.
 
 ### Check the coverage of the lines you changed
 

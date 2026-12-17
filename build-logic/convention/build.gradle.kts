@@ -19,6 +19,9 @@ dependencies {
     compileOnly(libs.dokka.gradlePlugin)
     //https://github.com/gradle/gradle/issues/15383
     implementation(files(libs.javaClass.superclass.protectionDomain.codeSource.location))
+
+    testImplementation(gradleTestKit())
+    testImplementation(libs.kotlin.test.junit)
 }
 
 // build-logic is an included build: the root project's resolutionStrategy blocks

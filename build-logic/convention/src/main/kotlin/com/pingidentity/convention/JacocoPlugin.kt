@@ -11,7 +11,11 @@ import com.android.build.api.dsl.CommonExtension
 import java.util.Locale
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.tasks.testing.Test
+import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.register
+import org.gradle.kotlin.dsl.withType
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
 class JacocoPlugin : Plugin<Project> {
@@ -34,6 +38,16 @@ class JacocoPlugin : Plugin<Project> {
     override fun apply(project: Project) =
         with(project) {
             pluginManager.apply("jacoco")
+
+            tasks.withType<Test>().configureEach {
+                extensions.configure<JacocoTaskExtension> {
+                    // Robolectric defines application classes without a code-source location.
+                    // Instrument only SDK classes: including JDK-generated accessors causes
+                    // NoClassDefFoundError in Gradle workers on JDK 21.
+                    includes = listOf("com.pingidentity.*")
+                    isIncludeNoLocationClasses = true
+                }
+            }
 
             pluginManager.withPlugin("com.android.application") {
                 jacocoAndroidAfterEvaluate()

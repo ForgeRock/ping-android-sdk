@@ -130,38 +130,9 @@ jobs:
           fail-on-empty: 'true'
           reporter: java-junit
 
-      # Overall and per-module unit-test coverage from the same JaCoCo XML reports used by
-      # Codecov and diff-cover. This is presentation only: a renderer failure must never change
-      # the unit-test result or prevent the downstream BrowserStack jobs from starting.
-      - name: Append coverage summary
-        if: always()
-        continue-on-error: true
-        env:
-          RECOGNIZE_MODULE_ENABLED: ${{ steps.recognize-config.outputs.module_enabled }}
-        run: |
-          if [ ! -f .github/scripts/render_coverage_summary.py ]; then
-            printf '%s\n' '## Code coverage' '' \
-              '_Coverage summary unavailable: the renderer is absent from this revision._' \
-              >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if [ "${{ job.status }}" != "success" ]; then
-            printf '%s\n' '## Code coverage' '' \
-              '_Coverage summary unavailable: unit tests did not complete successfully._' \
-              >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          case "$RECOGNIZE_MODULE_ENABLED" in
-            true) recognize_status=included ;;
-            # Fork PRs skip the credential step entirely, which also excludes :recognize.
-            *) recognize_status=excluded ;;
-          esac
-          python3 -I -B .github/scripts/render_coverage_summary.py . \
-            --recognize-status "$recognize_status" >> "$GITHUB_STEP_SUMMARY"
-
-      # Diff-coverage summary card follows the overall coverage card on this job's summary
-      # page (SDKS-5548). The authoritative GATE still runs in the
-      # separate "Diff coverage" job (.github/workflows/diff-coverage.yaml), which installs
+      # Diff-coverage summary card on this job's summary page (SDKS-5548). The authoritative
+      # GATE and the overall/per-module coverage card run in the separate "Diff coverage" job
+      # (.github/workflows/diff-coverage.yaml), which installs
       # diff-cover from a trusted base checkout so a fork PR cannot alter the gate. This step
       # only renders an informational card from the JaCoCo XMLs the unit tests just produced in
       # this same workspace; it never fails the job.
@@ -216,13 +187,20 @@ jobs:
 
       # Hand the per-module unit-test coverage reports to the "Diff Coverage" job (SDKS-5548).
       # `cp --parents` keeps <module>/build/coverage-report/..., which that job needs to map a
-      # report back to its module.
+      # report back to its module. Metadata preserves the optional Recognize build status for the
+      # overall coverage card; fork PRs skip the credential step, so their status is excluded.
       - name: Collect unit-test coverage reports
         if: success()
         run: |
           mkdir -p "$RUNNER_TEMP/unit-coverage"
           find . -path '*/build/coverage-report/testDebugUnitTest-test-coverage.xml' -not -path './.git/*' -print0 \
             | xargs -0 -I{} cp --parents {} "$RUNNER_TEMP/unit-coverage/"
+          case "${{ steps.recognize-config.outputs.module_enabled }}" in
+            true) recognize_status=included ;;
+            *) recognize_status=excluded ;;
+          esac
+          printf '{"recognize_status":"%s"}\n' "$recognize_status" \
+            > "$RUNNER_TEMP/unit-coverage/coverage-metadata.json"
           echo "Collected $(find "$RUNNER_TEMP/unit-coverage" -name '*.xml' | wc -l) coverage reports"
 
       - name: Upload unit-test coverage reports

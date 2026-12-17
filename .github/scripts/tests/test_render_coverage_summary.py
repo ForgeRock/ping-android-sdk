@@ -147,6 +147,46 @@ class CoverageSummaryTests(unittest.TestCase):
         )
         self.assertNotIn("has no executable unit-test coverage report", summary)
 
+    def test_metadata_controls_recognize_status(self):
+        self.write_report("davinci", missed=0, covered=10)
+        metadata = self.root / "coverage-metadata.json"
+        metadata.write_text('{"recognize_status":"excluded"}', encoding="utf-8")
+        output = io.StringIO()
+
+        with redirect_stdout(output):
+            result = renderer.main([str(self.root), "--metadata", str(metadata)])
+
+        self.assertEqual(result, 0)
+        self.assertIn("| Recognize | N/A | — |", output.getvalue())
+        self.assertIn("credentials were unavailable", output.getvalue())
+
+    def test_missing_metadata_keeps_older_artifacts_compatible(self):
+        self.write_report("davinci", missed=0, covered=10)
+        output = io.StringIO()
+
+        with redirect_stdout(output):
+            result = renderer.main([
+                str(self.root),
+                "--metadata",
+                str(self.root / "missing-metadata.json"),
+            ])
+
+        self.assertEqual(result, 0)
+        self.assertIn("100.0%", output.getvalue())
+        self.assertNotIn("| Recognize |", output.getvalue())
+
+    def test_invalid_metadata_renders_unavailable(self):
+        self.write_report("davinci", missed=0, covered=10)
+        metadata = self.root / "coverage-metadata.json"
+        metadata.write_text('{"recognize_status":"perhaps"}', encoding="utf-8")
+        output = io.StringIO()
+
+        with redirect_stdout(output):
+            result = renderer.main([str(self.root), "--metadata", str(metadata)])
+
+        self.assertEqual(result, 1)
+        self.assertIn("invalid recognize_status", output.getvalue())
+
     def test_non_xml_report_renders_unavailable_and_returns_failure(self):
         path = self.write_report("davinci", missed=0, covered=1)
         path.write_text("<report", encoding="utf-8")
