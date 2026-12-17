@@ -44,10 +44,6 @@ permissions:
 jobs:
   integration-tests:
     runs-on: ${{ inputs.runs-on }}
-    outputs:
-      # An explicit string output propagates reliably to the caller through the reusable workflow
-      # and matrix. A failed emulator step skips the recording step and therefore the combined job.
-      tests_succeeded: ${{ steps.integration-result.outputs.tests_succeeded }}
 
     strategy:
       fail-fast: false
@@ -158,10 +154,15 @@ jobs:
           disable-animations: true
           script: ./gradlew --rerun-tasks connectedDebugAndroidTestCoverage --stacktrace --no-daemon --continue
 
-      - name: Record successful integration test execution
-        id: integration-result
+      # Store success in the artifact rather than a job output: outputs from this reusable matrix
+      # job were not visible to the caller's `needs.*` expression. A failed test step creates no
+      # marker, and the downstream coverage job skips its report-generation steps safely.
+      - name: Record successful integration test execution in coverage artifact
         if: steps.execute-integration-tests.outcome == 'success'
-        run: echo "tests_succeeded=true" >> "$GITHUB_OUTPUT"
+        run: |
+          mkdir -p "$RUNNER_TEMP/integration-coverage-data"
+          printf '{"tests_succeeded":true}\n' \
+            > "$RUNNER_TEMP/integration-coverage-data/integration-test-status.json"
 
       # list-suites: none on purpose. dorny/test-reporter's per-suite block prepends an inline
       # HTML anchor heading and immediately follows it with a `**N** tests were completed ...`

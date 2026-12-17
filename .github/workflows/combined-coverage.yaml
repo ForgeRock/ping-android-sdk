@@ -59,7 +59,23 @@ jobs:
           name: integration-coverage-data
           path: .
 
+      # The integration job preserves artifacts even when its test step fails. Require its success
+      # marker before reacting to those files; this avoids both fragile job-output propagation and
+      # publishing partial data as a completed combined report.
+      - name: Check successful integration test marker
+        id: integration-status
+        run: |
+          if [ -f integration-test-status.json ]; then
+            echo "tests_succeeded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tests_succeeded=false" >> "$GITHUB_OUTPUT"
+            printf '%s\n' '## Code coverage (unit + emulator)' '' \
+              '_Combined coverage unavailable: emulator tests did not complete successfully._' \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Setup JDK 17
+        if: steps.integration-status.outputs.tests_succeeded == 'true'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
@@ -67,6 +83,7 @@ jobs:
           cache: 'gradle'
 
       - name: Configure optional Recognize module
+        if: steps.integration-status.outputs.tests_succeeded == 'true'
         env:
           CLOUDSMITH_TOKEN_RECOGNIZE: ${{ secrets.CLOUDSMITH_TOKEN_RECOGNIZE }}
         run: |
@@ -80,6 +97,7 @@ jobs:
       # files are inputs to combinedDebugTestCoverage, so this job needs no emulator. A report-only
       # failure fails this job instead of leaving a misleading unit-only result labelled combined.
       - name: Generate combined XML and HTML reports
+        if: steps.integration-status.outputs.tests_succeeded == 'true'
         run: |
           set -o pipefail
           ./gradlew combinedDebugTestCoverage \
@@ -95,12 +113,13 @@ jobs:
       # Validation also rejects missing per-module reports, a regression below unit coverage, and
       # different executable-line denominators. Renderer failure therefore fails the combined job.
       - name: Validate and append combined coverage summary
+        if: steps.integration-status.outputs.tests_succeeded == 'true'
         run: |
           python3 -I -B .github/scripts/render_coverage_summary.py . \
             --combined --metadata coverage-metadata.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload combined coverage reports
-        if: always()
+        if: always() && steps.integration-status.outputs.tests_succeeded == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: combined-coverage-reports

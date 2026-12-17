@@ -251,14 +251,13 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       CLOUDSMITH_TOKEN_RECOGNIZE: ${{ secrets.CLOUDSMITH_TOKEN_RECOGNIZE }}
 
-  # Optional combined unit + emulator coverage. Skips cleanly when integration tests are disabled
-  # or fail, so fork PRs and the Diff Coverage gate never depend on emulator availability.
+  # Optional combined unit + emulator coverage. Skips cleanly when the integration job is disabled;
+  # an artifact marker gates its report steps on actual test success. Fork/diff jobs stay independent.
   combined-coverage:
     name: Combined coverage
     if: >-
       ${{ needs.build-and-test.result == 'success'
-      && needs.integration-tests.result == 'success'
-      && needs.integration-tests.outputs.tests_succeeded == 'true' }}
+      && needs.integration-tests.result == 'success' }}
     needs:
       - resolve-context
       - build-and-test
