@@ -202,6 +202,12 @@ jobs:
           printf '{"recognize_status":"%s"}\n' "$recognize_status" \
             > "$RUNNER_TEMP/unit-coverage/coverage-metadata.json"
           echo "Collected $(find "$RUNNER_TEMP/unit-coverage" -name '*.xml' | wc -l) coverage reports"
+          # Preserve the raw execution data separately for the downstream combined unit/emulator
+          # report. cp --parents keeps module paths so every .exec returns to its original project.
+          mkdir -p "$RUNNER_TEMP/unit-coverage-execution"
+          find . -type f -name '*.exec' -path '*/build/*' -not -path './.git/*' -print0 \
+            | xargs -0 -I{} cp --parents {} "$RUNNER_TEMP/unit-coverage-execution/"
+          echo "Collected $(find "$RUNNER_TEMP/unit-coverage-execution" -name '*.exec' | wc -l) execution data files"
 
       - name: Upload unit-test coverage reports
         if: success()
@@ -209,6 +215,15 @@ jobs:
         with:
           name: unit-coverage-reports
           path: ${{ runner.temp }}/unit-coverage
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload unit-test execution data
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-coverage-execution
+          path: ${{ runner.temp }}/unit-coverage-execution
           retention-days: 1
           if-no-files-found: error
 

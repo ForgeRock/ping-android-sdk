@@ -25,6 +25,12 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
 
                 namespace = "com.pingidentity.${project.name.replace("-", ".")}"
 
+                // Keep emulator coverage consistent across every library, including modules that
+                // do not have their own buildTypes block. Unit coverage is configured separately.
+                buildTypes.named("debug") {
+                    enableAndroidTestCoverage = true
+                }
+
                 // bcprov-jdk18on 1.83+ contains Java 25 multi-release class files (major version 69).
                 // AGP's default JaCoCo 0.8.12 (ASM 9.7) cannot instrument them; 0.8.13 (ASM 9.8) can.
                 testCoverage {

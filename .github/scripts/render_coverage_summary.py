@@ -16,6 +16,7 @@ from pathlib import Path
 
 
 REPORT_NAME = "testDebugUnitTest-test-coverage.xml"
+COMBINED_REPORT_NAME = "combinedDebugTest-test-coverage.xml"
 RECOGNIZE_PATH = Path("recognize/build/coverage-report") / REPORT_NAME
 
 
@@ -58,29 +59,55 @@ def read_line_coverage(report_path):
     return covered, missed + covered
 
 
-def module_coverage(root, report_path):
+def module_coverage(root, report_path, report_name=REPORT_NAME):
     """Return the display name and line totals for a canonical module report."""
     relative_path = report_path.relative_to(root)
     parts = relative_path.parts
-    if len(parts) < 4 or parts[-3:] != ("build", "coverage-report", REPORT_NAME):
+    if len(parts) < 4 or parts[-3:] != ("build", "coverage-report", report_name):
         raise ValueError(f"Unexpected coverage report path: {relative_path}")
 
     module_path = Path(*parts[:-3])
     return display_name(module_path), read_line_coverage(report_path)
 
 
-def build_summary(root, recognize_status="unknown"):
+def validate_combined_coverage(root):
+    """Reject incomplete or mismatched combined reports before presenting their numbers."""
+    unit_reports = sorted(root.rglob(REPORT_NAME))
+    if not unit_reports:
+        raise ValueError(f"No {REPORT_NAME} reports available for combined validation")
+    for unit_report in unit_reports:
+        combined_report = unit_report.with_name(COMBINED_REPORT_NAME)
+        if not combined_report.is_file():
+            raise ValueError(f"Missing combined coverage report: {combined_report}")
+        module = display_name(unit_report.parent.parent.parent)
+        unit_covered, unit_executable = read_line_coverage(unit_report)
+        combined_covered, combined_executable = read_line_coverage(combined_report)
+        if combined_covered < unit_covered:
+            raise ValueError(
+                f"{module}: combined covered lines {combined_covered} < unit {unit_covered}"
+            )
+        # An empty unit report has no measured binary to compare. Emulator tests may legitimately
+        # introduce that module's executable lines for the first time. Measured modules must match.
+        if unit_executable != 0 and combined_executable != unit_executable:
+            raise ValueError(
+                f"{module}: executable lines differ between unit and combined reports "
+                f"({unit_executable} != {combined_executable})"
+            )
+
+
+def build_summary(root, recognize_status="unknown", combined=False):
     """Return a Markdown summary for all module reports discovered under root."""
     root = Path(root)
+    report_name = COMBINED_REPORT_NAME if combined else REPORT_NAME
     totals = {}
-    for report_path in sorted(root.rglob(REPORT_NAME)):
-        module, coverage = module_coverage(root, report_path)
+    for report_path in sorted(root.rglob(report_name)):
+        module, coverage = module_coverage(root, report_path, report_name)
         if module in totals:
             raise ValueError(f"Multiple coverage reports found for module: {module}")
         totals[module] = coverage
 
     if not totals:
-        raise ValueError(f"No {REPORT_NAME} reports were generated")
+        raise ValueError(f"No {report_name} reports were generated")
 
     recognize_report = root / RECOGNIZE_PATH
     if recognize_status == "excluded" and not recognize_report.is_file():
@@ -94,7 +121,7 @@ def build_summary(root, recognize_status="unknown"):
         raise ValueError("No executable Kotlin/Java unit-test coverage was found")
 
     lines = [
-        "## Code coverage",
+        "## Code coverage (unit + emulator)" if combined else "## Code coverage",
         "",
         (
             f"Overall line coverage: **{percentage(covered, executable)}** "
@@ -122,7 +149,10 @@ def build_summary(root, recognize_status="unknown"):
         "</details>",
         "",
         (
-            "<sub>Line coverage from JVM unit and Robolectric tests. Emulator "
+            "<sub>Line coverage from JVM unit, Robolectric, and emulator instrumented tests. "
+            "BrowserStack tests are not included.</sub>"
+            if combined
+            else "<sub>Line coverage from JVM unit and Robolectric tests. Emulator "
             "instrumented tests and BrowserStack tests are not included.</sub>"
         ),
     ])
@@ -170,12 +200,19 @@ def main(argv=None):
         type=Path,
         help="coverage-metadata.json from the coverage-report artifact",
     )
+    parser.add_argument(
+        "--combined",
+        action="store_true",
+        help="render and validate combined unit and emulator instrumented coverage",
+    )
     args = parser.parse_args(argv)
     try:
         recognize_status = args.recognize_status
         if recognize_status == "unknown":
             recognize_status = read_recognize_status(args.metadata)
-        sys.stdout.write(build_summary(args.coverage_root, recognize_status))
+        if args.combined:
+            validate_combined_coverage(args.coverage_root)
+        sys.stdout.write(build_summary(args.coverage_root, recognize_status, args.combined))
     except (OSError, ValueError, ET.ParseError) as error:
         message = " ".join(str(error).splitlines())
         sys.stdout.write(f"## Code coverage\n\n_Coverage summary unavailable: {message}_\n")

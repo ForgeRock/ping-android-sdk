@@ -109,6 +109,21 @@ class JacocoPlugin : Plugin<Project> {
                     flavorName = flavorName,
                     buildTypeName = buildTypeName
                 )
+
+                if (sourceName == "debug") {
+                    // Report-only entry point for CI after it restores unit/emulator execution data.
+                    // With both test tasks excluded, this generates a combined report without an
+                    // emulator; locally, running it normally executes both suites first.
+                    registerCodeCoverageTask(
+                        testTaskName = "combinedDebugTest",
+                        sourceName = sourceName,
+                        sourcePath = sourcePath,
+                        flavorName = flavorName,
+                        buildTypeName = buildTypeName,
+                        reportTaskName = "combinedDebugTestCoverage",
+                        testTaskNames = listOf(testTaskName, connectedCheckTaskName)
+                    )
+                }
             }
         }
     }
@@ -118,10 +133,12 @@ class JacocoPlugin : Plugin<Project> {
         sourceName: String,
         sourcePath: String,
         flavorName: String,
-        buildTypeName: String
+        buildTypeName: String,
+        reportTaskName: String = "${testTaskName}Coverage",
+        testTaskNames: List<String> = listOf(testTaskName)
     ) {
-        tasks.register<JacocoReport>("${testTaskName}Coverage") {
-            dependsOn(testTaskName)
+        tasks.register<JacocoReport>(reportTaskName) {
+            dependsOn(testTaskNames)
             group = "Reporting"
             description = "Generate Jacoco coverage reports on the ${sourceName.replaceFirstChar {
                 if (it.isLowerCase()) it.titlecase(

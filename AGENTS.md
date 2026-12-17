@@ -68,7 +68,8 @@ The project uses GitHub Actions with the following workflows under `.github/work
 | `ci.yaml` | Main pipeline — orchestrates build, unit tests, and BrowserStack E2E testing |
 | `build-and-test.yaml` | Unit tests across all modules |
 | `diff-coverage.yaml` | Overall/per-module unit-test JaCoCo coverage card plus coverage of lines a PR changes (diff-cover); changed-line check informational until `DIFF_COVERAGE_ENFORCE=true` |
-| `integration-tests.yaml` | Instrumented tests on emulators |
+| `integration-tests.yaml` | Instrumented tests on emulators; preserves `.ec` data and exact class outputs for combined coverage |
+| `combined-coverage.yaml` | Optional downstream unit + emulator JaCoCo merge, validation, HTML/XML artifacts, and summary card |
 | `browserstack-*-run.yaml` | Device farm testing on real Android devices (BrowserStack) — DaVinci, Journey, OATH, Push |
 | `browserstack-*-results.yaml` | BrowserStack result collection workflows |
 | `docs.yaml` | Dokka API reference generation and publishing (GitHub Pages) |

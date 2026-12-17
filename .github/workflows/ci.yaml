@@ -249,6 +249,26 @@ jobs:
       DAVINCI_E2E_CONFIG: ${{ needs.resolve-context.outputs.head_repo == github.repository && secrets.DAVINCI_E2E_CONFIG || '' }}
       SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      CLOUDSMITH_TOKEN_RECOGNIZE: ${{ secrets.CLOUDSMITH_TOKEN_RECOGNIZE }}
+
+  # Optional combined unit + emulator coverage. Skips cleanly when integration tests are disabled
+  # or fail, so fork PRs and the Diff Coverage gate never depend on emulator availability.
+  combined-coverage:
+    name: Combined coverage
+    if: >-
+      ${{ needs.build-and-test.result == 'success'
+      && needs.integration-tests.result == 'success'
+      && needs.integration-tests.outputs.tests_succeeded == 'true' }}
+    needs:
+      - resolve-context
+      - build-and-test
+      - integration-tests
+    uses: ./.github/workflows/combined-coverage.yaml
+    with:
+      head_sha: ${{ needs.resolve-context.outputs.head_sha }}
+      head_repo: ${{ needs.resolve-context.outputs.head_repo }}
+    secrets:
+      CLOUDSMITH_TOKEN_RECOGNIZE: ${{ secrets.CLOUDSMITH_TOKEN_RECOGNIZE }}
 
   # Push registration/authentication e2e against the AIC tenant: sample app on
   # an emulator, QR registration via virtual-scene poster injection, FCM push
@@ -523,6 +543,7 @@ jobs:
       - build-and-test
       - diff-coverage
       - integration-tests
+      - combined-coverage
       - push-aic-integration-tests
       - browserstack-oath-results
       - browserstack-push-results
@@ -541,6 +562,7 @@ jobs:
               '${{ needs.build-and-test.result }}',
               '${{ needs.diff-coverage.result }}',
               '${{ needs.integration-tests.result }}',
+              '${{ needs.combined-coverage.result }}',
               '${{ needs.push-aic-integration-tests.result }}',
               '${{ needs.browserstack-oath-results.result }}',
               '${{ needs.browserstack-push-results.result }}',

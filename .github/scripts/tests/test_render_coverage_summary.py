@@ -47,13 +47,13 @@ class CoverageSummaryTests(unittest.TestCase):
     def tearDown(self):
         self.temporary_directory.cleanup()
 
-    def write_report(self, module, missed, covered):
+    def write_report(self, module, missed, covered, report_name=renderer.REPORT_NAME):
         report = (
             self.root
             / Path(*module.split("/"))
             / "build"
             / "coverage-report"
-            / renderer.REPORT_NAME
+            / report_name
         )
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text(jacoco_report(missed, covered), encoding="utf-8")
@@ -146,6 +146,61 @@ class CoverageSummaryTests(unittest.TestCase):
             "Overall line coverage: **50.0%** (10 / 20 executable lines)", summary
         )
         self.assertNotIn("has no executable unit-test coverage report", summary)
+
+    def test_combined_summary_and_validation(self):
+        self.write_report("davinci", missed=25, covered=75)
+        self.write_report("foundation/oidc", missed=0, covered=100)
+        self.write_report(
+            "davinci", missed=25, covered=75,
+            report_name=renderer.COMBINED_REPORT_NAME,
+        )
+        self.write_report(
+            "foundation/oidc", missed=0, covered=100,
+            report_name=renderer.COMBINED_REPORT_NAME,
+        )
+
+        renderer.validate_combined_coverage(self.root)
+        summary = renderer.build_summary(self.root, combined=True)
+
+        self.assertIn("## Code coverage (unit + emulator)", summary)
+        self.assertIn("87.5%", summary)
+        self.assertIn("JVM unit, Robolectric, and emulator instrumented tests", summary)
+        self.assertNotIn("Emulator instrumented tests and BrowserStack", summary)
+
+    def test_combined_validation_rejects_lost_unit_coverage(self):
+        self.write_report("davinci", missed=25, covered=75)
+        self.write_report(
+            "davinci", missed=50, covered=50,
+            report_name=renderer.COMBINED_REPORT_NAME,
+        )
+
+        with self.assertRaisesRegex(ValueError, "combined covered lines 50 < unit 75"):
+            renderer.validate_combined_coverage(self.root)
+
+    def test_combined_validation_rejects_mismatched_executables(self):
+        self.write_report("davinci", missed=0, covered=100)
+        self.write_report(
+            "davinci", missed=100, covered=100,
+            report_name=renderer.COMBINED_REPORT_NAME,
+        )
+
+        with self.assertRaisesRegex(ValueError, "executable lines differ"):
+            renderer.validate_combined_coverage(self.root)
+
+    def test_combined_validation_accepts_new_measurement_for_empty_unit_report(self):
+        self.write_report("recognize", missed=0, covered=0)
+        self.write_report(
+            "recognize", missed=5, covered=5,
+            report_name=renderer.COMBINED_REPORT_NAME,
+        )
+
+        renderer.validate_combined_coverage(self.root)
+
+    def test_combined_validation_rejects_missing_module_report(self):
+        self.write_report("davinci", missed=0, covered=100)
+
+        with self.assertRaisesRegex(ValueError, "Missing combined coverage report"):
+            renderer.validate_combined_coverage(self.root)
 
     def test_metadata_controls_recognize_status(self):
         self.write_report("davinci", missed=0, covered=10)

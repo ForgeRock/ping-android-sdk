@@ -77,6 +77,8 @@ Every successful **Diff Coverage** job on a pull request appends a **Code covera
 
 The card covers JVM unit and Robolectric tests only; emulator instrumented tests and BrowserStack tests are not included. Modules without executable coverage are shown as N/A rather than 0%. The coverage artifact records whether the optional `recognize` module was built, so a lack of private registry credentials is shown as an exclusion rather than affecting the totals.
 
+When emulator integration tests are enabled and pass, a separate downstream **Combined coverage** job restores the unit `.exec` and emulator `.ec` data plus the exact Android class outputs. `combinedDebugTestCoverage` generates combined XML and HTML without rerunning tests. The job rejects class-ID mismatches, missing module reports, lower coverage than the unit-only baseline, and inconsistent executable-line totals for modules measured by unit tests before showing its summary. Fork PRs and runs with integration tests disabled keep only the unit-test card; BrowserStack tests remain excluded.
+
 ### Check the coverage of the lines you changed
 
 Whole-project coverage barely moves when you add untested code, so we also check the coverage of **only the lines your change touches** ("diff coverage") with [diff-cover](https://github.com/Bachmann1234/diff_cover). The same check runs on every pull request, so run it before you push and fix what it reports.
