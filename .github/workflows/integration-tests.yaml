@@ -45,9 +45,9 @@ jobs:
   integration-tests:
     runs-on: ${{ inputs.runs-on }}
     outputs:
-      # With continue-on-error preserving test reports, the job outcome alone cannot tell the
-      # downstream combined-coverage job whether the suite completed successfully.
-      tests_succeeded: ${{ steps.execute-integration-tests.outcome == 'success' }}
+      # An explicit string output propagates reliably to the caller through the reusable workflow
+      # and matrix. A failed emulator step skips the recording step and therefore the combined job.
+      tests_succeeded: ${{ steps.integration-result.outputs.tests_succeeded }}
 
     strategy:
       fail-fast: false
@@ -157,6 +157,11 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: ./gradlew --rerun-tasks connectedDebugAndroidTestCoverage --stacktrace --no-daemon --continue
+
+      - name: Record successful integration test execution
+        id: integration-result
+        if: steps.execute-integration-tests.outcome == 'success'
+        run: echo "tests_succeeded=true" >> "$GITHUB_OUTPUT"
 
       # list-suites: none on purpose. dorny/test-reporter's per-suite block prepends an inline
       # HTML anchor heading and immediately follows it with a `**N** tests were completed ...`
