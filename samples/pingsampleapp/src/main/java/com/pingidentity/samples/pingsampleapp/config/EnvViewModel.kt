@@ -24,16 +24,16 @@ import com.pingidentity.journey.Journey
 import com.pingidentity.journey.module.session
 import com.pingidentity.logger.CONSOLE
 import com.pingidentity.logger.Logger
-import com.pingidentity.logger.NONE
 import com.pingidentity.logger.STANDARD
-import com.pingidentity.logger.WARN
 import com.pingidentity.oidc.JsonConfigKey
 import com.pingidentity.oidc.JsonConfigParser
 import com.pingidentity.oidc.OidcClient
-import com.pingidentity.oidc.OidcWebClient
 import com.pingidentity.oidc.OidcDeviceClient
+import com.pingidentity.oidc.OidcWebClient
 import com.pingidentity.oidc.module.Oidc
+import com.pingidentity.oidc.toScopeSet
 import com.pingidentity.oidc.toScopesJsonArray
+import com.pingidentity.restore.credential.RestoreCredentialModule
 import com.pingidentity.samples.pingsampleapp.settingDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -42,12 +42,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.buildJsonArray
+import com.pingidentity.journey.module.Oidc as JourneyOidc
 
 
 // ---------------------------------------------------------------------------
@@ -294,31 +295,34 @@ internal fun buildJourney(config: JourneyConfigState) {
                     "discoveryEndpoint and redirectUri are all required) — building without OIDC"
         )
     }
-    Journey(
-        buildJsonObject {
-            put(JsonConfigKey.LOG, config.log ?: "STANDARD")
-            put(JsonConfigKey.JOURNEY, buildJsonObject {
-                put(JsonConfigKey.SERVER_URL, config.serverUrl)
-                // Realm is optional in the JSON config; an empty string would override the
-                // SDK default ("root") and break sign-off/authenticate URLs.
-                if (config.realm.isNotBlank()) put(JsonConfigKey.REALM, config.realm)
-                if (config.cookie.isNotBlank()) put(JsonConfigKey.COOKIE_NAME, config.cookie)
-            })
-            if (hasOidc) put(JsonConfigKey.OIDC, buildJsonObject {
-                put(JsonConfigKey.CLIENT_ID, config.clientId)
-                put(JsonConfigKey.DISCOVERY_ENDPOINT, config.discoveryEndpoint)
-                put(JsonConfigKey.SCOPES, config.scopes.toScopesJsonArray())
-                put(JsonConfigKey.REDIRECT_URI, config.redirectUri)
-                put(JsonConfigKey.DISPLAY, config.display)
-                put(JsonConfigKey.PAR, config.par)
-            })
+    // The DSL constructor throws on invalid config instead of returning Result, so wrap it.
+    runCatching {
+        Journey {
+            logger = logKeyToLogger(config.log)
+            serverUrl = config.serverUrl
+            // Realm is optional; an empty string would override the SDK default ("root") and
+            // break sign-off/authenticate URLs.
+            if (config.realm.isNotBlank()) realm = config.realm
+            if (config.cookie.isNotBlank()) cookie = config.cookie
+            if (hasOidc) {
+                module(JourneyOidc) {
+                    clientId = config.clientId
+                    discoveryEndpoint = config.discoveryEndpoint
+                    scopes = config.scopes.toScopeSet()
+                    redirectUri = config.redirectUri
+                    display = config.display
+                    par = config.par
+                }
+            }
+            module(RestoreCredentialModule) {
+                clearOnUnauthorized = false
+            }
         }
-    ).onSuccess { journey = it }
+    }.onSuccess { journey = it }
         .onFailure {
             Logger.STANDARD.d("Failed to create Journey instance: ${it.message}")
             journey = null
         }
-    // The DSL constructor throws on invalid config instead of returning Result, so wrap it.
     oidcClient = if (!hasOidc) null else runCatching {
         OidcClient {
             clientId = config.clientId

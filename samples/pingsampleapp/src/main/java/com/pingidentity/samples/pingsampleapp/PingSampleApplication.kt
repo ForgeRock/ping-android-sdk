@@ -13,6 +13,8 @@ import com.pingidentity.logger.Logger
 import com.pingidentity.logger.STANDARD
 import com.pingidentity.mfa.oath.OathClient
 import com.pingidentity.mfa.push.PushClient
+import com.pingidentity.pingonemfa.commons.Geo
+import com.pingidentity.pingonemfa.commons.PingOneMFA
 import com.pingidentity.samples.pingsampleapp.authenticator.data.AuthenticatorViewModel
 import com.pingidentity.samples.pingsampleapp.authenticator.data.DiagnosticLogger
 import com.pingidentity.samples.pingsampleapp.authenticator.data.UserPreferences
@@ -22,13 +24,10 @@ import com.pingidentity.samples.pingsampleapp.authenticator.managers.OathManager
 import com.pingidentity.samples.pingsampleapp.authenticator.managers.PushManager
 import com.pingidentity.samples.pingsampleapp.authenticator.managers.TestAccountFactory
 import com.pingidentity.samples.pingsampleapp.config.initConfigs
-import com.pingidentity.pingonemfa.commons.Geo
-import com.pingidentity.pingonemfa.commons.PingOneMFA
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext

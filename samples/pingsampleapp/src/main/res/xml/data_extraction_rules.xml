@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backup rules for Android 12 (API 31) and higher.
+
+  The OATH and Push databases are excluded from cloud backup and device-to-device transfer.
+  They hold credentials protected by Android Keystore keys, which are not backed up, so a
+  restored copy would be unreadable on the new device.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="pingidentity_oath.db" />
+        <exclude domain="database" path="pingidentity_oath.db-journal" />
+        <exclude domain="database" path="pingidentity_oath.db-wal" />
+        <exclude domain="database" path="pingidentity_oath.db-shm" />
+        <exclude domain="database" path="pingidentity_push.db" />
+        <exclude domain="database" path="pingidentity_push.db-journal" />
+        <exclude domain="database" path="pingidentity_push.db-wal" />
+        <exclude domain="database" path="pingidentity_push.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="pingidentity_oath.db" />
+        <exclude domain="database" path="pingidentity_oath.db-journal" />
+        <exclude domain="database" path="pingidentity_oath.db-wal" />
+        <exclude domain="database" path="pingidentity_oath.db-shm" />
+        <exclude domain="database" path="pingidentity_push.db" />
+        <exclude domain="database" path="pingidentity_push.db-journal" />
+        <exclude domain="database" path="pingidentity_push.db-wal" />
+        <exclude domain="database" path="pingidentity_push.db-shm" />
+    </device-transfer>
+</data-extraction-rules>
