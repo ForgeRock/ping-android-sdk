@@ -11,7 +11,11 @@ import com.android.build.api.dsl.CommonExtension
 import java.util.Locale
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.tasks.testing.Test
+import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.register
+import org.gradle.kotlin.dsl.withType
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
 class JacocoPlugin : Plugin<Project> {
@@ -34,6 +38,16 @@ class JacocoPlugin : Plugin<Project> {
     override fun apply(project: Project) =
         with(project) {
             pluginManager.apply("jacoco")
+
+            tasks.withType<Test>().configureEach {
+                extensions.configure<JacocoTaskExtension> {
+                    // Robolectric defines application classes without a code-source location.
+                    // Instrument only SDK classes: including JDK-generated accessors causes
+                    // NoClassDefFoundError in Gradle workers on JDK 21.
+                    includes = listOf("com.pingidentity.*")
+                    isIncludeNoLocationClasses = true
+                }
+            }
 
             pluginManager.withPlugin("com.android.application") {
                 jacocoAndroidAfterEvaluate()
@@ -95,6 +109,21 @@ class JacocoPlugin : Plugin<Project> {
                     flavorName = flavorName,
                     buildTypeName = buildTypeName
                 )
+
+                if (sourceName == "debug") {
+                    // Report-only entry point for CI after it restores unit/emulator execution data.
+                    // With both test tasks excluded, this generates a combined report without an
+                    // emulator; locally, running it normally executes both suites first.
+                    registerCodeCoverageTask(
+                        testTaskName = "combinedDebugTest",
+                        sourceName = sourceName,
+                        sourcePath = sourcePath,
+                        flavorName = flavorName,
+                        buildTypeName = buildTypeName,
+                        reportTaskName = "combinedDebugTestCoverage",
+                        testTaskNames = listOf(testTaskName, connectedCheckTaskName)
+                    )
+                }
             }
         }
     }
@@ -104,10 +133,12 @@ class JacocoPlugin : Plugin<Project> {
         sourceName: String,
         sourcePath: String,
         flavorName: String,
-        buildTypeName: String
+        buildTypeName: String,
+        reportTaskName: String = "${testTaskName}Coverage",
+        testTaskNames: List<String> = listOf(testTaskName)
     ) {
-        tasks.register<JacocoReport>("${testTaskName}Coverage") {
-            dependsOn(testTaskName)
+        tasks.register<JacocoReport>(reportTaskName) {
+            dependsOn(testTaskNames)
             group = "Reporting"
             description = "Generate Jacoco coverage reports on the ${sourceName.replaceFirstChar {
                 if (it.isLowerCase()) it.titlecase(

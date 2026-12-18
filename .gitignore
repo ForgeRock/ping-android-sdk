@@ -15,3 +15,6 @@ xcuserdata
 .sdk/
 # push-e2e harness dependencies (installed by CI / npm install)
 node_modules/
+# Local Python renderer/test bytecode
+__pycache__/
+*.py[cod]

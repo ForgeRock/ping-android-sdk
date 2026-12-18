@@ -12,8 +12,9 @@ name: Diff Coverage
 # "did the unit tests execute the lines this PR touched?" with diff-cover on the JaCoCo reports
 # that build-and-test already produced. Run the same check locally with ./diff-coverage.sh.
 #
-# - Reports come from the build-and-test job (artifact `unit-coverage-reports`): unit-test
-#   coverage only. Lines exercised solely by instrumented tests count as uncovered here.
+# - Reports and optional-module metadata come from the build-and-test job (artifact
+#   `unit-coverage-reports`). This job also renders the overall/per-module unit-test coverage
+#   card. Lines exercised solely by instrumented tests count as uncovered here.
 # - The base of the diff is the PR's base SHA (resolve-context), also for fork PRs.
 # - The head is checked out with full history: a three-dot diff needs the merge base, and a
 #   shallow checkout fails with "no merge base".
@@ -53,7 +54,7 @@ permissions:
 
 jobs:
   diff-coverage:
-    name: Coverage of changed lines
+    name: Code coverage
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -65,6 +66,7 @@ jobs:
           sparse-checkout: |
             /diff-coverage.sh
             /.github/diff-cover/
+            /.github/scripts/render_coverage_summary.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -83,6 +85,24 @@ jobs:
         with:
           name: unit-coverage-reports
           path: head
+
+      # Overall and per-module unit-test coverage. Reporting must never affect the authoritative
+      # changed-line gate below. Use the trusted base renderer when available. The head fallback
+      # makes this work on the PR that introduces the renderer, before it exists in the base branch;
+      # this job has no secrets, so rendering head-controlled input is presentation-only.
+      - name: Append overall coverage summary
+        if: always()
+        continue-on-error: true
+        run: |
+          renderer="$GITHUB_WORKSPACE/trusted/.github/scripts/render_coverage_summary.py"
+          if [ ! -f "$renderer" ]; then
+            renderer="$GITHUB_WORKSPACE/head/.github/scripts/render_coverage_summary.py"
+          fi
+          metadata_args=()
+          if [ -f head/coverage-metadata.json ]; then
+            metadata_args=(--metadata head/coverage-metadata.json)
+          fi
+          python3 -I -B "$renderer" head "${metadata_args[@]}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

@@ -1,0 +1,130 @@
+#
+# Copyright (c) 2026 Ping Identity Corporation. All rights reserved.
+#
+# This software may be modified and distributed under the terms
+# of the MIT license. See the LICENSE file for details.
+#
+
+name: Combined coverage
+
+on:
+  workflow_call:
+    inputs:
+      head_sha:
+        description: Commit whose unit and emulator execution data will be combined
+        type: string
+        required: true
+      head_repo:
+        description: Repository that produced the execution data
+        type: string
+        required: true
+    secrets:
+      CLOUDSMITH_TOKEN_RECOGNIZE:
+        description: Cloudsmith token matching the optional module selection in both test jobs
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  combined-coverage:
+    name: Combined coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout product sources and build configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head_sha }}
+          repository: ${{ inputs.head_repo }}
+          persist-credentials: false
+
+      - name: Download unit-test reports and metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unit-coverage-reports
+          path: .
+
+      - name: Download unit-test execution data
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unit-coverage-execution
+          path: .
+
+      # Restores .ec files plus the exact class directories used by the connected coverage tasks.
+      # The downloaded unit reports remain beside them for the summary's regression checks.
+      - name: Download emulator execution data and product classes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: integration-coverage-data
+          path: .
+
+      # The integration job preserves artifacts even when its test step fails. Require its success
+      # marker before reacting to those files; this avoids both fragile job-output propagation and
+      # publishing partial data as a completed combined report.
+      - name: Check successful integration test marker
+        id: integration-status
+        run: |
+          if [ -f integration-test-status.json ]; then
+            echo "tests_succeeded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tests_succeeded=false" >> "$GITHUB_OUTPUT"
+            printf '%s\n' '## Code coverage (unit + emulator)' '' \
+              '_Combined coverage unavailable: emulator tests did not complete successfully._' \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Setup JDK 17
+        if: steps.integration-status.outputs.tests_succeeded == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Configure optional Recognize module
+        if: steps.integration-status.outputs.tests_succeeded == 'true'
+        env:
+          CLOUDSMITH_TOKEN_RECOGNIZE: ${{ secrets.CLOUDSMITH_TOKEN_RECOGNIZE }}
+        run: |
+          if [ -n "$CLOUDSMITH_TOKEN_RECOGNIZE" ]; then
+            printf '\ncloudsmithTokenRecognize=%s\n' "$CLOUDSMITH_TOKEN_RECOGNIZE" >> gradle.properties
+          else
+            echo "CLOUDSMITH_TOKEN_RECOGNIZE not set — :recognize module stays excluded"
+          fi
+
+      # Both test tasks are excluded: they already ran in separate jobs. Their restored .exec/.ec
+      # files are inputs to combinedDebugTestCoverage, so this job needs no emulator. A report-only
+      # failure fails this job instead of leaving a misleading unit-only result labelled combined.
+      - name: Generate combined XML and HTML reports
+        if: steps.integration-status.outputs.tests_succeeded == 'true'
+        run: |
+          set -o pipefail
+          ./gradlew combinedDebugTestCoverage \
+            -x testDebugUnitTest \
+            -x connectedDebugAndroidTest \
+            --stacktrace --no-daemon | tee "$RUNNER_TEMP/combined-coverage.log"
+          if grep -E 'do not match with execution data|Execution data for class .* does not match|different class id' \
+              "$RUNNER_TEMP/combined-coverage.log"; then
+            echo "::error::Combined coverage is invalid: test execution data does not match the analyzed classes."
+            exit 1
+          fi
+
+      # Validation also rejects missing per-module reports, a regression below unit coverage, and
+      # different executable-line denominators. Renderer failure therefore fails the combined job.
+      - name: Validate and append combined coverage summary
+        if: steps.integration-status.outputs.tests_succeeded == 'true'
+        run: |
+          python3 -I -B .github/scripts/render_coverage_summary.py . \
+            --combined --metadata coverage-metadata.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload combined coverage reports
+        if: always() && steps.integration-status.outputs.tests_succeeded == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: combined-coverage-reports
+          path: |
+            **/build/coverage-report/combinedDebugTest-test-coverage.xml
+            **/build/reports/jacoco/combinedDebugTestCoverage/html/**
+          retention-days: 7
+          if-no-files-found: warn
