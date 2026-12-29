@@ -95,39 +95,43 @@ dependencies {
     // Version lives in gradle/libs.versions.toml (com-pingidentity-sdks) per AGENTS.md —
     // no hardcoded versions in build scripts.
     val sdkVersion = libs.versions.com.pingidentity.sdks.get()
-    implementation("com.pingidentity.sdks:android:$sdkVersion")
-    implementation("com.pingidentity.sdks:device-id:$sdkVersion")
-    implementation("com.pingidentity.sdks:device-profile:$sdkVersion")
-    implementation("com.pingidentity.sdks:device-client:$sdkVersion")
-    implementation("com.pingidentity.sdks:device-root:$sdkVersion")
-    implementation("com.pingidentity.sdks:oidc:$sdkVersion")
+    // Ping
+    implementation(project(":foundation:android"))
+    implementation(project(":foundation:device:device-id"))
+    implementation(project(":foundation:device:device-profile"))
+    implementation(project(":foundation:device:device-client"))
+    implementation(project(":foundation:device:device-root"))
+    implementation(project(":foundation:oidc"))
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
 
-    implementation("com.pingidentity.sdks:davinci:$sdkVersion")
-    implementation("com.pingidentity.sdks:journey:$sdkVersion")
-    if (recognizeEnabled) implementation("com.pingidentity.sdks:recognize:$sdkVersion")
+    implementation(project(":davinci"))
+    implementation(project(":journey"))
+    if (recognizeEnabled) implementation(project(":recognize"))
     //Protect
-    implementation("com.pingidentity.sdks:protect:$sdkVersion")
+    implementation(project(":protect"))
 
     // MFA and Binding
-    implementation("com.pingidentity.sdks:binding:$sdkVersion")
-    implementation("com.pingidentity.sdks:binding-ui:$sdkVersion")
-    implementation("com.pingidentity.sdks:binding-migration:$sdkVersion")
-    implementation("com.pingidentity.sdks:fido:$sdkVersion")
-    implementation("com.pingidentity.sdks:oath:$sdkVersion")
-    implementation("com.pingidentity.sdks:push:$sdkVersion")
-    implementation("com.pingidentity.sdks:auth-migration:$sdkVersion")
-    implementation("com.pingidentity.sdks:migration:$sdkVersion")
+    implementation(project(":mfa:binding"))
+    implementation(project(":mfa:binding-ui"))
+    implementation(project(":mfa:binding-migration"))
+    implementation(project(":mfa:fido"))
+    implementation(project(":mfa:oath"))
+    implementation(project(":mfa:push"))
+    implementation(project(":mfa:auth-migration"))
+    implementation(project(":foundation:migration"))
 
     // PingOne MFA
-    implementation("com.pingidentity.sdks:pingonemfa:$sdkVersion")
+    implementation(project(":pingonemfa"))
 
     //Application Pin
     implementation(libs.bcpkix.jdk18on)
 
+    //Restore Credential
+    implementation(project(":restore-credential"))
+
     // Recaptcha
-    implementation("com.pingidentity.sdks:recaptcha-enterprise:$sdkVersion")
+    implementation(project(":recaptcha-enterprise"))
     implementation(libs.androidx.datastore.preferences)
 
     //To enable Native Google Sign-In and Facebook Login
@@ -135,7 +139,7 @@ dependencies {
     implementation(libs.facebook.login)
 
     // Social Login
-    implementation("com.pingidentity.sdks:external-idp:$sdkVersion")
+    implementation(project(":external-idp"))
 
     // FIDO2
     //To Support nod-discoverable fido2 credential

@@ -57,6 +57,7 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     testImplementation(project(":protect"))
     testImplementation(project(":mfa:fido"))
+    testImplementation(project(":restore-credential"))
 
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.core.ktx)

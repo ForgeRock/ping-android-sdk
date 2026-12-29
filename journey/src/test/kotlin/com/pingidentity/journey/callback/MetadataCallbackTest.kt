@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Ping Identity Corporation. All rights reserved.
+ * Copyright (c) 2025 - 2026 Ping Identity Corporation. All rights reserved.
  *
  * This software may be modified and distributed under the terms
  * of the MIT license. See the LICENSE file for details.
@@ -9,7 +9,10 @@ package com.pingidentity.journey.callback
 
 import com.pingidentity.fido.journey.FidoAuthenticationCallback
 import com.pingidentity.fido.journey.FidoRegistrationCallback
+import com.pingidentity.journey.plugin.CallbackRegistry
 import com.pingidentity.journey.plugin.Journey
+import com.pingidentity.restore.credential.journey.RestoreCredentialAuthenticationCallback
+import com.pingidentity.restore.credential.journey.RestoreCredentialRegistrationCallback
 import com.pingidentity.logger.CONSOLE
 import com.pingidentity.logger.Logger
 import com.pingidentity.orchestrate.WorkflowConfig
@@ -18,8 +21,15 @@ import com.pingidentity.protect.journey.PingOneProtectEvaluationCallback
 import com.pingidentity.protect.journey.PingOneProtectInitializeCallback
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -265,5 +275,111 @@ class MetadataCallbackTest {
         assertTrue(actualCallback is PingOneProtectEvaluationCallback)
         assertTrue(actualCallback.pauseBehavioralData)
 
+    }
+
+    @Test
+    fun `restore registration action routes to dedicated callback`() {
+        com.pingidentity.restore.credential.journey.CallbackInitializer().create(mockk())
+
+        val actual = MetadataCallback().apply { journey = this@MetadataCallbackTest.journey }
+            .init(restoreCallbackJson("android_restore_credentials_registration"))
+
+        assertTrue(actual is RestoreCredentialRegistrationCallback)
+        assertEquals("q-8_", (actual as RestoreCredentialRegistrationCallback)
+            .publicKeyCredentialCreationOptions["challenge"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `restore sign in action routes to dedicated callback`() {
+        com.pingidentity.restore.credential.journey.CallbackInitializer().create(mockk())
+
+        val actual = MetadataCallback().apply { journey = this@MetadataCallbackTest.journey }
+            .init(restoreCallbackJson("android_restore_credentials_sign_in"))
+
+        assertTrue(actual is RestoreCredentialAuthenticationCallback)
+        assertEquals("discouraged", (actual as RestoreCredentialAuthenticationCallback)
+            .publicKeyCredentialRequestOptions["userVerification"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `restore action with wrong intent remains metadata`() {
+        com.pingidentity.restore.credential.journey.CallbackInitializer().create(mockk())
+
+        val actual = MetadataCallback().apply { journey = this@MetadataCallbackTest.journey }
+            .init(restoreCallbackJson(
+                "android_restore_credentials_sign_in",
+                intent = "PASSKEY",
+                includeRequiredData = false,
+            ))
+
+        assertTrue(actual is MetadataCallback)
+    }
+
+    @Test
+    fun `restore action without registered callback remains metadata`() {
+        mockkObject(CallbackRegistry)
+        every { CallbackRegistry.callbacks() } returns emptyMap()
+        try {
+            listOf(
+                "android_restore_credentials_registration",
+                "android_restore_credentials_sign_in",
+            ).forEach { action ->
+                val actual = MetadataCallback().apply { journey = this@MetadataCallbackTest.journey }
+                    .init(restoreCallbackJson(action, includeRequiredData = false))
+                assertTrue(actual is MetadataCallback)
+            }
+        } finally {
+            unmockkObject(CallbackRegistry)
+        }
+    }
+
+    @Test
+    fun `ordinary webauthn action still routes to FIDO after restore registrations`() {
+        com.pingidentity.restore.credential.journey.CallbackInitializer().create(mockk())
+        com.pingidentity.fido.journey.CallbackInitializer().create(mockk())
+
+        val actual = MetadataCallback().apply { journey = this@MetadataCallbackTest.journey }
+            .init(jsonObject)
+
+        assertTrue(actual is FidoAuthenticationCallback)
+    }
+
+    private fun restoreCallbackJson(
+        action: String,
+        intent: String = "RESTORE_CREDENTIAL",
+        includeRequiredData: Boolean = true,
+    ): JsonObject {
+        val data = buildJsonObject {
+            put("_action", action)
+            put("credentialIntent", intent)
+            if (includeRequiredData) {
+                put("challenge", "q+8/")
+                if (action == "android_restore_credentials_registration") {
+                    put("relyingPartyId", "example.com")
+                    put("relyingPartyName", "Example RP")
+                    put("userId", "dXNlcklk")
+                    put("userName", "user")
+                    put("displayName", "User")
+                    putJsonArray("pubKeyCredParams") {
+                        addJsonObject {
+                            put("type", "public-key")
+                            put("alg", -7)
+                        }
+                    }
+                } else {
+                    put("relyingPartyId", "example.com")
+                    putJsonArray("allowCredentials") { }
+                }
+            }
+        }
+        return buildJsonObject {
+            put("type", "MetadataCallback")
+            putJsonArray("output") {
+                addJsonObject {
+                    put("name", "data")
+                    put("value", data)
+                }
+            }
+        }
     }
 }

@@ -20,6 +20,7 @@ src_roots = [
     "protect/src/main/kotlin",
     "recaptcha-enterprise/src/main/kotlin",
     "recognize/src/main/kotlin",
+    "restore-credential/src/main/kotlin",
     "foundation/android/src/main/kotlin",
     "foundation/browser/src/main/kotlin",
     "foundation/davinci-plugin/src/main/kotlin",
@@ -42,5 +43,5 @@ src_roots = [
     "mfa/commons/src/main/kotlin",
     "mfa/fido/src/main/kotlin",
     "mfa/oath/src/main/kotlin",
-    "mfa/push/src/main/kotlin",
+    "mfa/push/src/main/kotlin"
 ]

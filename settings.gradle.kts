@@ -62,6 +62,7 @@ if (cloudsmithTokenRecognize.isNotBlank()) include(":recognize")
 include(":external-idp")
 //include(":verify")
 include(":recaptcha-enterprise")
+include(":restore-credential")
 //include(":wallet")
 include(":foundation:testrail")
 

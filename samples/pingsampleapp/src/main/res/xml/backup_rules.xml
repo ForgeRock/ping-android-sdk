@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backup rules for Android 11 (API 30) and lower.
+
+  The OATH and Push databases are excluded from Auto Backup. They hold credentials protected by
+  Android Keystore keys, which are not backed up, so a restored copy would be unreadable.
+-->
+<full-backup-content>
+    <exclude domain="database" path="pingidentity_oath.db" />
+    <exclude domain="database" path="pingidentity_oath.db-journal" />
+    <exclude domain="database" path="pingidentity_oath.db-wal" />
+    <exclude domain="database" path="pingidentity_oath.db-shm" />
+    <exclude domain="database" path="pingidentity_push.db" />
+    <exclude domain="database" path="pingidentity_push.db-journal" />
+    <exclude domain="database" path="pingidentity_push.db-wal" />
+    <exclude domain="database" path="pingidentity_push.db-shm" />
+</full-backup-content>
