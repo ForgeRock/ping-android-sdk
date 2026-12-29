@@ -8,7 +8,9 @@
 package com.pingidentity.restore.credential.journey
 
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.credentials.exceptions.domerrors.InvalidStateError
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import io.mockk.coEvery
@@ -313,7 +315,9 @@ internal class RestoreCredentialAuthenticationCallbackTest : RestoreCredentialCa
         val callback = RestoreCredentialAuthenticationCallback().initialized(authenticationData())
         val cases = listOf(
             GetCredentialUnsupportedException("unsupported") to "unsupported",
+            GetCredentialProviderConfigurationException("provider") to "unsupported",
             GetCredentialCancellationException("cancelled") to "ERROR::NotAllowedError:cancelled",
+            NoCredentialException("none") to "ERROR::NotFoundError:none",
             GetPublicKeyCredentialDomException(InvalidStateError(), "invalid") to
                 "ERROR::InvalidStateError:invalid",
             IllegalStateException("failed") to "ERROR::UnknownError:failed",

@@ -7,7 +7,6 @@
 
 package com.pingidentity.journey.callback
 
-import android.app.Activity
 import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -89,7 +88,6 @@ class RestoreCredentialJourneyIntegrationTest {
     private enum class Scenario { RESTORED, STEP_UP, UNAUTHORIZED, SERVER_ERROR }
 
     private val mockContext: Context = mockk()
-    private val activity: Activity = mockk(relaxed = true)
     private val credentialManager: CredentialManager = mockk(relaxed = true)
     private var scenario = Scenario.RESTORED
     private lateinit var engine: MockEngine
@@ -102,11 +100,10 @@ class RestoreCredentialJourneyIntegrationTest {
         // The real restore credential client runs; only its platform boundary is mocked.
         mockkObject(ContextProvider)
         every { ContextProvider.context } returns mockContext
-        every { ContextProvider.currentActivity } returns activity
         mockkObject(CredentialManager.Companion)
         every { CredentialManager.create(any()) } returns credentialManager
         coEvery {
-            credentialManager.getCredential(activity, any<GetCredentialRequest>())
+            credentialManager.getCredential(mockContext, any<GetCredentialRequest>())
         } returns restoreResponse(assertion().toString())
         coEvery { credentialManager.clearCredentialState(any()) } returns Unit
 

@@ -8,9 +8,12 @@
 package com.pingidentity.restore.credential.journey
 
 import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialProviderConfigurationException
 import androidx.credentials.exceptions.CreateCredentialUnsupportedException
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import androidx.credentials.exceptions.restorecredential.CreateRestoreCredentialDomException
 import com.pingidentity.journey.plugin.AbstractCallback
@@ -114,11 +117,16 @@ abstract class RestoreCredentialCallback internal constructor(
         when (error) {
             is CreateCredentialUnsupportedException,
             is GetCredentialUnsupportedException,
+            is CreateCredentialProviderConfigurationException,
+            is GetCredentialProviderConfigurationException,
                 -> valueCallback(Constants.ERROR_UNSUPPORTED)
 
             is CreateCredentialCancellationException,
             is GetCredentialCancellationException,
                 -> setError(Constants.ERROR_NOT_ALLOWED, error.message)
+
+            is NoCredentialException ->
+                setError(Constants.ERROR_NOT_FOUND, error.message)
 
             is CreateRestoreCredentialDomException ->
                 setError(error.domError::class.simpleName, error.message)

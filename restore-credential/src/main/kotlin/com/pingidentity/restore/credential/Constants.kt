@@ -30,6 +30,7 @@ internal object Constants {
     const val DEFAULT_USER_VERIFICATION = "discouraged"
     const val DISPLAY_NAME = "displayName"
     const val ERROR_NOT_ALLOWED = "NotAllowedError"
+    const val ERROR_NOT_FOUND = "NotFoundError"
     const val ERROR_PREFIX = "ERROR::"
     const val ERROR_UNKNOWN = "UnknownError"
     const val ERROR_UNSUPPORTED = "unsupported"

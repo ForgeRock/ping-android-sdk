@@ -7,7 +7,6 @@
 
 package com.pingidentity.restore.credential
 
-import android.app.Activity
 import android.content.Context
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CreateCredentialResponse
@@ -57,19 +56,16 @@ import kotlin.test.assertTrue
 class RestoreCredentialClientTest {
 
     private lateinit var context: Context
-    private lateinit var activity: Activity
     private lateinit var credentialManager: CredentialManager
     private lateinit var client: RestoreCredentialClient
 
     @Before
     fun setUp() {
         context = mockk(relaxed = true)
-        activity = mockk(relaxed = true)
         credentialManager = mockk(relaxed = true)
 
         mockkObject(ContextProvider)
         every { ContextProvider.context } returns context
-        every { ContextProvider.currentActivity } returns activity
 
         mockkObject(CredentialManager.Companion)
         every { CredentialManager.create(any()) } returns credentialManager
@@ -87,7 +83,7 @@ class RestoreCredentialClientTest {
         val input = creationInput()
         val request = slot<CreateRestoreCredentialRequest>()
         coEvery {
-            credentialManager.createCredential(activity, capture(request))
+            credentialManager.createCredential(context, capture(request))
         } returns createResponse("""{"id":"restore-id","response":{"attestationObject":"value"}}""")
 
         val result = client.create(input)
@@ -95,14 +91,14 @@ class RestoreCredentialClientTest {
         assertEquals("restore-id", result.getOrThrow()["id"]?.jsonPrimitive?.content)
         assertEquals(input.toString(), request.captured.requestJson)
         assertTrue(request.captured.isCloudBackupEnabled)
-        coVerify(exactly = 1) { credentialManager.createCredential(activity, any()) }
+        coVerify(exactly = 1) { credentialManager.createCredential(context, any()) }
     }
 
     @Test
     fun `create retries exactly once without cloud backup after E2EE is unavailable`() = runTest {
         val requests = mutableListOf<CreateRestoreCredentialRequest>()
         coEvery {
-            credentialManager.createCredential(activity, any())
+            credentialManager.createCredential(context, any())
         } answers {
             val request = secondArg<CreateRestoreCredentialRequest>()
             requests += request
@@ -116,19 +112,19 @@ class RestoreCredentialClientTest {
 
         assertEquals("local-restore-id", result.getOrThrow()["id"]?.jsonPrimitive?.content)
         assertEquals(listOf(true, false), requests.map { it.isCloudBackupEnabled })
-        coVerify(exactly = 2) { credentialManager.createCredential(activity, any()) }
+        coVerify(exactly = 2) { credentialManager.createCredential(context, any()) }
     }
 
     @Test
     fun `create returns final E2EE failure after fallback fails`() = runTest {
         coEvery {
-            credentialManager.createCredential(activity, any())
+            credentialManager.createCredential(context, any())
         } throws E2eeUnavailableException("E2EE unavailable")
 
         val result = client.create(creationInput())
 
         assertIs<E2eeUnavailableException>(result.exceptionOrNull())
-        coVerify(exactly = 2) { credentialManager.createCredential(activity, any()) }
+        coVerify(exactly = 2) { credentialManager.createCredential(context, any()) }
     }
 
     @Test
@@ -136,7 +132,7 @@ class RestoreCredentialClientTest {
         val logger = mockk<Logger>(relaxed = true)
         val fallbackFailure = IllegalStateException("fallback failed")
         coEvery {
-            credentialManager.createCredential(activity, any())
+            credentialManager.createCredential(context, any())
         } throwsMany listOf(E2eeUnavailableException("E2EE unavailable"), fallbackFailure)
 
         val result = RestoreCredentialClient { this.logger = logger }.create(creationInput())
@@ -148,12 +144,12 @@ class RestoreCredentialClientTest {
     @Test
     fun `create does not fall back for unrelated failure`() = runTest {
         val failure = IllegalArgumentException("Invalid request")
-        coEvery { credentialManager.createCredential(activity, any()) } throws failure
+        coEvery { credentialManager.createCredential(context, any()) } throws failure
 
         val result = client.create(creationInput())
 
         assertSame(failure, result.exceptionOrNull())
-        coVerify(exactly = 1) { credentialManager.createCredential(activity, any()) }
+        coVerify(exactly = 1) { credentialManager.createCredential(context, any()) }
     }
 
     @Test
@@ -164,7 +160,7 @@ class RestoreCredentialClientTest {
         }.toString()
         val request = slot<CreateRestoreCredentialRequest>()
         coEvery {
-            credentialManager.createCredential(activity, capture(request))
+            credentialManager.createCredential(context, capture(request))
         } returns createResponse("""{"id":"customized-id"}""")
 
         val result = client.create(creationInput()) {
@@ -181,7 +177,7 @@ class RestoreCredentialClientTest {
     @Test
     fun `create returns scoped failure for unexpected response type`() = runTest {
         coEvery {
-            credentialManager.createCredential(activity, any())
+            credentialManager.createCredential(context, any())
         } returns mockk<CreateCredentialResponse>()
 
         val result = client.create(creationInput())
@@ -192,7 +188,7 @@ class RestoreCredentialClientTest {
     @Test
     fun `create returns scoped failure for malformed response JSON`() = runTest {
         coEvery {
-            credentialManager.createCredential(activity, any())
+            credentialManager.createCredential(context, any())
         } returns createResponse("not-json")
 
         val result = client.create(creationInput())
@@ -203,7 +199,7 @@ class RestoreCredentialClientTest {
     @Test
     fun `create returns scoped failure when response JSON is not an object`() = runTest {
         coEvery {
-            credentialManager.createCredential(activity, any())
+            credentialManager.createCredential(context, any())
         } returns createResponse("[]")
 
         val result = client.create(creationInput())
@@ -213,7 +209,7 @@ class RestoreCredentialClientTest {
 
     @Test
     fun `create propagates cancellation without fallback`() = runTest {
-        coEvery { credentialManager.createCredential(activity, any()) } coAnswers {
+        coEvery { credentialManager.createCredential(context, any()) } coAnswers {
             awaitCancellation()
         }
         var result: Result<*>? = null
@@ -225,12 +221,12 @@ class RestoreCredentialClientTest {
 
         assertTrue(job.isCancelled)
         assertNull(result)
-        coVerify(exactly = 1) { credentialManager.createCredential(activity, any()) }
+        coVerify(exactly = 1) { credentialManager.createCredential(context, any()) }
     }
 
     @Test
     fun `create does not fall back when cancelled before E2EE failure surfaces`() = runTest {
-        coEvery { credentialManager.createCredential(activity, any()) } coAnswers {
+        coEvery { credentialManager.createCredential(context, any()) } coAnswers {
             currentCoroutineContext().cancel()
             throw E2eeUnavailableException("E2EE unavailable")
         }
@@ -241,13 +237,13 @@ class RestoreCredentialClientTest {
 
         assertTrue(job.isCancelled)
         assertNull(result)
-        coVerify(exactly = 1) { credentialManager.createCredential(activity, any()) }
+        coVerify(exactly = 1) { credentialManager.createCredential(context, any()) }
     }
 
     @Test
     fun `create propagates cancellation from fallback`() = runTest {
         var calls = 0
-        coEvery { credentialManager.createCredential(activity, any()) } coAnswers {
+        coEvery { credentialManager.createCredential(context, any()) } coAnswers {
             if (calls++ == 0) throw E2eeUnavailableException("E2EE unavailable")
             awaitCancellation()
         }
@@ -260,13 +256,13 @@ class RestoreCredentialClientTest {
 
         assertTrue(job.isCancelled)
         assertNull(result)
-        coVerify(exactly = 2) { credentialManager.createCredential(activity, any()) }
+        coVerify(exactly = 2) { credentialManager.createCredential(context, any()) }
     }
 
     @Test
     fun `create does not return fallback failure when cancelled during fallback`() = runTest {
         var calls = 0
-        coEvery { credentialManager.createCredential(activity, any()) } coAnswers {
+        coEvery { credentialManager.createCredential(context, any()) } coAnswers {
             if (calls++ == 0) throw E2eeUnavailableException("E2EE unavailable")
             currentCoroutineContext().cancel()
             throw IllegalStateException("fallback failed")
@@ -278,7 +274,7 @@ class RestoreCredentialClientTest {
 
         assertTrue(job.isCancelled)
         assertNull(result)
-        coVerify(exactly = 2) { credentialManager.createCredential(activity, any()) }
+        coVerify(exactly = 2) { credentialManager.createCredential(context, any()) }
     }
 
     @Test
@@ -286,7 +282,7 @@ class RestoreCredentialClientTest {
         val input = retrievalInput()
         val request = slot<GetCredentialRequest>()
         coEvery {
-            credentialManager.getCredential(activity, capture(request))
+            credentialManager.getCredential(context, capture(request))
         } returns getResponse(
             restoreCredential("""{"id":"restore-id","response":{"signature":"value"}}"""),
         )
@@ -306,7 +302,7 @@ class RestoreCredentialClientTest {
         val customizedJson = """{"challenge":"customized"}"""
         val request = slot<GetCredentialRequest>()
         coEvery {
-            credentialManager.getCredential(activity, capture(request))
+            credentialManager.getCredential(context, capture(request))
         } returns getResponse(restoreCredential("""{"id":"customized-id"}"""))
 
         val result = client.retrieve(retrievalInput()) {
@@ -326,7 +322,7 @@ class RestoreCredentialClientTest {
     @Test
     fun `retrieve rejects public key credential instead of extracting it`() = runTest {
         coEvery {
-            credentialManager.getCredential(activity, any<GetCredentialRequest>())
+            credentialManager.getCredential(context, any<GetCredentialRequest>())
         } returns getResponse(mockk<PublicKeyCredential>())
 
         val result = client.retrieve(retrievalInput())
@@ -337,7 +333,7 @@ class RestoreCredentialClientTest {
     @Test
     fun `retrieve returns scoped failure for malformed response JSON`() = runTest {
         coEvery {
-            credentialManager.getCredential(activity, any<GetCredentialRequest>())
+            credentialManager.getCredential(context, any<GetCredentialRequest>())
         } returns getResponse(restoreCredential("not-json"))
 
         val result = client.retrieve(retrievalInput())
@@ -348,7 +344,7 @@ class RestoreCredentialClientTest {
     @Test
     fun `retrieve returns scoped failure when response JSON is not an object`() = runTest {
         coEvery {
-            credentialManager.getCredential(activity, any<GetCredentialRequest>())
+            credentialManager.getCredential(context, any<GetCredentialRequest>())
         } returns getResponse(restoreCredential("null"))
 
         val result = client.retrieve(retrievalInput())
@@ -359,7 +355,7 @@ class RestoreCredentialClientTest {
     @Test
     fun `retrieve propagates no credential exception`() = runTest {
         val failure = mockk<NoCredentialException>()
-        coEvery { credentialManager.getCredential(activity, any<GetCredentialRequest>()) } throws failure
+        coEvery { credentialManager.getCredential(context, any<GetCredentialRequest>()) } throws failure
 
         val result = client.retrieve(retrievalInput())
 
@@ -368,7 +364,7 @@ class RestoreCredentialClientTest {
 
     @Test
     fun `retrieve propagates cancellation`() = runTest {
-        coEvery { credentialManager.getCredential(activity, any<GetCredentialRequest>()) } coAnswers {
+        coEvery { credentialManager.getCredential(context, any<GetCredentialRequest>()) } coAnswers {
             awaitCancellation()
         }
         var result: Result<*>? = null
@@ -384,7 +380,7 @@ class RestoreCredentialClientTest {
 
     @Test
     fun `retrieve does not return failure when cancelled before it surfaces`() = runTest {
-        coEvery { credentialManager.getCredential(activity, any<GetCredentialRequest>()) } coAnswers {
+        coEvery { credentialManager.getCredential(context, any<GetCredentialRequest>()) } coAnswers {
             currentCoroutineContext().cancel()
             throw IllegalStateException("provider failure")
         }

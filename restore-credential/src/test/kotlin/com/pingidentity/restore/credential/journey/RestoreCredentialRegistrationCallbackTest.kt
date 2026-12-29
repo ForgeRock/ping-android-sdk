@@ -8,6 +8,7 @@
 package com.pingidentity.restore.credential.journey
 
 import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialProviderConfigurationException
 import androidx.credentials.exceptions.CreateCredentialUnsupportedException
 import androidx.credentials.exceptions.domerrors.InvalidStateError
 import androidx.credentials.exceptions.restorecredential.CreateRestoreCredentialDomException
@@ -359,6 +360,7 @@ internal class RestoreCredentialRegistrationCallbackTest : RestoreCredentialCall
         val callback = RestoreCredentialRegistrationCallback().initialized(registrationData())
         val cases = listOf(
             CreateCredentialUnsupportedException("unsupported") to "unsupported",
+            CreateCredentialProviderConfigurationException("provider") to "unsupported",
             CreateCredentialCancellationException("cancelled") to "ERROR::NotAllowedError:cancelled",
             CreateRestoreCredentialDomException(InvalidStateError(), "invalid") to
                 "ERROR::InvalidStateError:invalid",

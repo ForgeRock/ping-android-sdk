@@ -94,7 +94,7 @@ class RestoreCredentialClient private constructor(
             CreateRestoreCredentialRequest(input.toString(), isCloudBackupEnabled),
         )
         val result = credentialManager.createCredential(
-            context = ContextProvider.currentActivity,
+            context = ContextProvider.context,
             request = request,
         )
         return when (result) {
@@ -124,7 +124,7 @@ class RestoreCredentialClient private constructor(
             val credentialManager = CredentialManager.create(ContextProvider.context)
             val option = customizer.customizer(GetRestoreCredentialOption(input.toString()))
             val result = credentialManager.getCredential(
-                context = ContextProvider.currentActivity,
+                context = ContextProvider.context,
                 request = GetCredentialRequest(listOf(option)),
             )
             when (val credential = result.credential) {

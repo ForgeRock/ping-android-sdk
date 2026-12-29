@@ -71,8 +71,8 @@ callback.authenticate()
 ```
 
 Both functions are `suspend` functions: call them from a coroutine (for example a `LaunchedEffect` or
-`rememberCoroutineScope()` in Compose). They need a foreground `Activity` to show Credential Manager UI; the SDK
-tracks the current activity automatically. Coroutine cancellation is
+`rememberCoroutineScope()` in Compose). Restore Credentials run silently and show no Credential Manager UI, so
+they do not need an `Activity`; the SDK uses the application context. Coroutine cancellation is
 propagated and never submits an outcome.
 
 See the `RestoreCredentialRegistration` and `RestoreCredentialAuthentication` composables in the sample app
@@ -158,5 +158,5 @@ This module handles the Android Credential Manager operations and the formatting
 Server-side WebAuthn registration, assertion verification, and the lifecycle of the registered credentials
 remain the host's responsibility, for example in your Journey tree configuration.
 
-The callbacks are foreground, user-visible operations. They are not a `BackupAgent` implementation and do not
-back up or restore any other app data.
+The callbacks run silently, without Credential Manager UI, and do not require an `Activity`. They are not a
+`BackupAgent` implementation and do not back up or restore any other app data.
